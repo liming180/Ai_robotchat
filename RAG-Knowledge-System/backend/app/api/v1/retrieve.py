@@ -5,13 +5,14 @@
 
 import logging
 import time
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.response import ok
-from app.core.security import verify_service_token
+from app.core.security import SYSTEM_OWNER, verify_service_token_or_jwt
 from app.db.database import get_db
 from app.schemas.retrieve import RetrieveRequest
 from app.services.collection_service import CollectionService
@@ -22,12 +23,16 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-@router.post("/retrieve", dependencies=[Depends(verify_service_token)])
-def retrieve(req: RetrieveRequest, db: Session = Depends(get_db)):
+@router.post("/retrieve")
+def retrieve(
+    req: RetrieveRequest,
+    caller_id: Optional[str] = Depends(verify_service_token_or_jwt),
+    db: Session = Depends(get_db),
+):
     """按角色或按知识库检索。
 
     路由规则：
-    - 传了 collectionIds -> 直接检索这些库；
+    - 传了 collectionIds -> 直接检索这些库（校验归属与启用状态）；
     - 只传 companionId  -> 查该角色绑定的所有 active 知识库；
     - 两者都没传        -> 400。
 
@@ -43,8 +48,20 @@ def retrieve(req: RetrieveRequest, db: Session = Depends(get_db)):
     if req.collectionIds:
         for cid in req.collectionIds:
             coll = svc.get(cid)
-            if coll is not None:
-                collections.append(coll)
+            if coll is None:
+                if caller_id is not None:
+                    raise HTTPException(status_code=403, detail="无权访问该资源")
+                continue
+            # JWT 场景：先校验归属（只允许本人与系统库），避免通过 400 探测他人停用库
+            if caller_id is not None and str(coll.created_by or "") not in (
+                caller_id,
+                SYSTEM_OWNER,
+            ):
+                raise HTTPException(status_code=403, detail="无权访问该资源")
+            # 停用库显式请求 → 明确报错（不要静默跳过，否则调用方以为没有答案）
+            if (coll.status or "") != "active":
+                raise HTTPException(status_code=400, detail=f"知识库已停用: {cid}")
+            collections.append(coll)
     elif req.companionId:
         collections = svc.list_by_companion(req.companionId)
     else:
@@ -53,17 +70,26 @@ def retrieve(req: RetrieveRequest, db: Session = Depends(get_db)):
     if not collections:
         # 尺度标记即便空结果也返回，前端不会把「无结果」误判成 dense 模式。
         store = get_vector_store()
+        resolve_ms = int((time.perf_counter() - started) * 1000)
         return ok(
             {
                 "chunks": [],
-                "elapsedMs": 0,
+                "elapsedMs": resolve_ms,
                 "searchedCollections": [],
                 "scoreScale": getattr(store, "score_scale", "cosine"),
+                "timings": {
+                    "resolveMs": resolve_ms,
+                    "searchMs": 0,
+                    "metaMs": 0,
+                    "totalMs": resolve_ms,
+                },
             },
             message="没有可检索的知识库",
         )
     coll_map = {c.id: c for c in collections}
     coll_ids = list(coll_map.keys())
+    resolve_done = time.perf_counter()
+    resolve_ms = int((resolve_done - started) * 1000)
 
     top_k = req.topK or settings.retrieve_top_k
     store = get_vector_store()
@@ -87,13 +113,16 @@ def retrieve(req: RetrieveRequest, db: Session = Depends(get_db)):
         )
 
     # Chroma 保留原三参数接口；只有 Milvus 额外传伴侣 Partition Key。
+    search_started = time.perf_counter()
     search_kwargs = {}
     if settings.vector_store_backend.lower() == "milvus":
         search_kwargs["companion_id"] = req.companionId
     pairs = store.search(coll_ids, req.query, k=top_k, **search_kwargs)
+    search_done = time.perf_counter()
+    search_ms = int((search_done - search_started) * 1000)
 
     chunks = []
-    # Milvus 不在向量字段重复存标题；按命中的 document_id 从 MySQL 批量补齐。
+    # Milvus 不在向量字段重复存标题；按命中的 document_id 从 MySQL 批量补齐（优先取 MySQL 最新标题）。
     document_ids = list({(doc.metadata or {}).get("document_id") for doc, _ in pairs})
     document_map = {
         doc.id: doc.title
@@ -110,14 +139,17 @@ def retrieve(req: RetrieveRequest, db: Session = Depends(get_db)):
                 "content": doc.page_content,
                 "score": round(float(score), 4),
                 "documentId": meta.get("document_id"),
-                "documentTitle": meta.get("document_title") or document_map.get(meta.get("document_id")),
+                "documentTitle": document_map.get(meta.get("document_id"))
+                or meta.get("document_title"),
                 "collectionId": cid,
                 "collectionName": coll.name if coll else None,
                 "chunkIndex": meta.get("chunk_index"),
             }
         )
 
-    elapsed_ms = int((time.perf_counter() - started) * 1000)
+    now = time.perf_counter()
+    meta_ms = int((now - search_done) * 1000)
+    elapsed_ms = int((now - started) * 1000)
     return ok(
         {
             "chunks": chunks,
@@ -125,6 +157,12 @@ def retrieve(req: RetrieveRequest, db: Session = Depends(get_db)):
             "searchedCollections": coll_ids,
             # 新增字段：dense=cosine/tei（0~1 相似度），hybrid=rrf（名次融合分，不可当相似度）
             "scoreScale": score_scale,
+            "timings": {
+                "resolveMs": resolve_ms,
+                "searchMs": search_ms,
+                "metaMs": meta_ms,
+                "totalMs": elapsed_ms,
+            },
         },
         message="检索完成",
     )

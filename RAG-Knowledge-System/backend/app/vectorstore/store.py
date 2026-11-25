@@ -73,12 +73,20 @@ class ChromaStore:
         chunk_ids: List[str],
         texts: List[str],
         metadatas: List[Dict[str, Any]],
+        on_progress=None,
     ) -> int:
-        """写入切片向量。chunk_ids 作为 Chroma 中的向量 id。"""
+        """写入切片向量。chunk_ids 作为 Chroma 中的向量 id。
+        on_progress 兼容参数（Chroma 单批写入，无法分批回调）。
+        """
         if not texts:
             return 0
         store = self._get(collection_id)
         store.add_texts(texts=texts, metadatas=metadatas, ids=chunk_ids)
+        if on_progress is not None:
+            try:
+                on_progress(len(texts), len(texts))
+            except Exception:
+                pass
         return len(texts)
 
     def search(

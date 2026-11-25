@@ -32,10 +32,11 @@ WHITELIST = {
 # 白名单路径的「后缀」形式，用于匹配未带 prefix 的展开结果
 WHITELIST_SUFFIX = {"/api/v1/auth/login"}
 
-# retrieve 用服务间共享密钥，其余管理接口用 JWT。
+# retrieve 使用双通道鉴权（5000 服务间令牌 / 管理台 JWT），其余管理接口用 JWT。
 # 注意：FastAPI 0.162 的 _IncludedRouter 包装对象不携带 prefix，
 # 展开后的 route.path 是相对路径（/retrieve），故按后缀匹配。
 SERVICE_TOKEN_PATHS = {"/retrieve"}
+SERVICE_OR_JWT_DEPENDENCY = "verify_service_token_or_jwt"
 
 
 def _iter_api_routes():
@@ -91,7 +92,8 @@ def test_all_routes_have_auth():
         deps = _dependency_names(route)
         has_jwt = "verify_jwt" in deps
         has_service = "verify_service_token" in deps
-        if not (has_jwt or has_service):
+        has_service_or_jwt = SERVICE_OR_JWT_DEPENDENCY in deps
+        if not (has_jwt or has_service or has_service_or_jwt):
             missing.append(f"{method} {route.path}")
 
     assert not missing, (
@@ -101,12 +103,13 @@ def test_all_routes_have_auth():
 
 
 def test_retrieve_uses_service_token():
-    """/retrieve 必须用服务间 token（5000 调用），不能要求 JWT。"""
+    """/retrieve 必须使用双通道鉴权 verify_service_token_or_jwt（兼容 5000 服务令牌与管理台 JWT）。"""
     for route, method in _iter_api_routes():
         if any(route.path.endswith(p) for p in SERVICE_TOKEN_PATHS):
             deps = _dependency_names(route)
-            assert "verify_service_token" in deps, f"{method} {route.path} 缺少 verify_service_token"
-            assert "verify_jwt" not in deps, f"{method} {route.path} 不应要求 JWT（5000 无用户令牌）"
+            assert SERVICE_OR_JWT_DEPENDENCY in deps, (
+                f"{method} {route.path} 缺少 {SERVICE_OR_JWT_DEPENDENCY}"
+            )
             return
     pytest.fail("未找到 /retrieve 路由")
 

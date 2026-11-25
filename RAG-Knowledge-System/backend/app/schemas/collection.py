@@ -20,7 +20,13 @@ class ParserConfig(BaseModel):
 class CollectionCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
     description: Optional[str] = None
-    companionId: Optional[str] = Field(None, max_length=36, description="绑定的 AI 伴侣 ID")
+    companionId: str = Field(
+        ...,
+        min_length=1,
+        max_length=36,
+        pattern=r".*\S.*",
+        description="绑定的 AI 伴侣 ID（Milvus partition key，必填）",
+    )
     parserConfig: Optional[ParserConfig] = None
     chunkSize: Optional[int] = Field(None, ge=50, le=2000)
     chunkOverlap: Optional[int] = Field(None, ge=0, le=500)

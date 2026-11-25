@@ -125,6 +125,9 @@ def verify_jwt(authorization: Optional[str] = Header(None)) -> str:
     return str(user_id).strip()
 
 
+SYSTEM_OWNER = "system"
+
+
 def verify_service_token(x_service_token: Optional[str] = Header(None)) -> None:
     """校验 X-Service-Token（5000 → 8002 检索专用）。
 
@@ -136,6 +139,33 @@ def verify_service_token(x_service_token: Optional[str] = Header(None)) -> None:
         return
     if (x_service_token or "").strip() != expected:
         raise HTTPException(status_code=401, detail="Invalid or missing X-Service-Token")
+
+
+def verify_service_token_or_jwt(
+    x_service_token: Optional[str] = Header(None),
+    authorization: Optional[str] = Header(None),
+) -> Optional[str]:
+    """服务于 /retrieve 的双通道鉴权。
+
+    Returns:
+        JWT 场景返回 userId；服务间 token 场景返回 None。
+
+    优先级：携带 Authorization 时先按 JWT 验签（3001 管理台会同时携带两个请求头）；
+    未携带 Authorization 时再校验 X-Service-Token（5000 服务间调用）。
+    保持原行为：SERVICE_TOKEN 未配置（本地开发）且无 Authorization 时放行。
+    """
+    if authorization and authorization.strip():
+        return verify_jwt(authorization)
+
+    expected = (settings.service_token or "").strip()
+    if not expected:
+        return None
+    if (x_service_token or "").strip() == expected:
+        return None
+    raise HTTPException(
+        status_code=401,
+        detail="缺少或无效的 X-Service-Token / Authorization",
+    )
 
 
 def require_companion_owner(user_id: str, companion_id: Optional[str], *, allow_preset: bool = True) -> None:
@@ -192,17 +222,42 @@ def _main_session():
     return MainSessionLocal()
 
 
-def require_collection_owner(user_id: str, collection_id: str):
-    """校验知识库归属，返回 KbCollection（供路由复用，避免二次查询）。"""
+def _meta_session():
+    """获取元数据库会话；不可用时统一 503。"""
     from app.db.database import SessionLocal
 
     if SessionLocal is None:
         raise HTTPException(status_code=503, detail="元数据库不可用")
+    return SessionLocal()
 
-    db = SessionLocal()
+
+def _assert_collection_owned(coll, user_id: str) -> None:
+    """知识库写权限断言：created_by 必须等于 token.userId。
+
+    无归属（created_by IS NULL）的历史库一律 403 —— 按方案 A「遗留垃圾保持不可见」。
+    """
+    if str(coll.created_by or "") != user_id:
+        raise HTTPException(status_code=403, detail="无权访问该资源")
+
+
+def _assert_collection_readable(coll, user_id: str) -> None:
+    """知识库读权限断言：本人或系统级知识库（created_by=system，只读可见）。"""
+    if str(coll.created_by or "") not in (user_id, SYSTEM_OWNER):
+        raise HTTPException(status_code=403, detail="无权访问该资源")
+
+
+def _assert_collection_access(coll, user_id: str, *, allow_system: bool) -> None:
+    if allow_system:
+        _assert_collection_readable(coll, user_id)
+    else:
+        _assert_collection_owned(coll, user_id)
+
+
+def _check_collection_access(user_id: str, collection_id: str, *, allow_system: bool):
+    from app.models.collection import KbCollection
+
+    db = _meta_session()
     try:
-        from app.models.collection import KbCollection
-
         coll = (
             db.query(KbCollection)
             .filter(KbCollection.id == collection_id, KbCollection.deleted == 0)
@@ -210,30 +265,34 @@ def require_collection_owner(user_id: str, collection_id: str):
         )
         if coll is None:
             raise HTTPException(status_code=403, detail="无权访问该资源")
-        _assert_collection_owned(coll, user_id)
+        _assert_collection_access(coll, user_id, allow_system=allow_system)
         db.expunge(coll)
         return coll
     finally:
         db.close()
 
 
-def require_document_owner(user_id: str, document_id: str):
-    """校验文档归属（经 document → collection 反查），返回 KbDocument。"""
-    from app.db.database import SessionLocal
+def _check_doc_access(
+    user_id: str,
+    *,
+    doc_id: Optional[str] = None,
+    task_id: Optional[str] = None,
+    allow_system: bool = False,
+):
+    from app.models.collection import KbCollection
+    from app.models.document import KbDocument
 
-    if SessionLocal is None:
-        raise HTTPException(status_code=503, detail="元数据库不可用")
-
-    db = SessionLocal()
+    db = _meta_session()
     try:
-        from app.models.collection import KbCollection
-        from app.models.document import KbDocument
+        q = db.query(KbDocument).filter(KbDocument.deleted == 0)
+        if doc_id is not None:
+            q = q.filter(KbDocument.id == doc_id)
+        elif task_id is not None:
+            q = q.filter(KbDocument.task_id == task_id)
+        else:
+            raise HTTPException(status_code=403, detail="无权访问该资源")
 
-        doc = (
-            db.query(KbDocument)
-            .filter(KbDocument.id == document_id, KbDocument.deleted == 0)
-            .first()
-        )
+        doc = q.first()
         if doc is None:
             raise HTTPException(status_code=403, detail="无权访问该资源")
 
@@ -244,28 +303,58 @@ def require_document_owner(user_id: str, document_id: str):
         )
         if coll is None:
             raise HTTPException(status_code=403, detail="无权访问该资源")
-        _assert_collection_owned(coll, user_id)
+        _assert_collection_access(coll, user_id, allow_system=allow_system)
         db.expunge(doc)
         return doc
     finally:
         db.close()
+
+
+def require_collection_owner(user_id: str, collection_id: str):
+    """校验知识库写权限（仅本人），返回 KbCollection。"""
+    return _check_collection_access(user_id, collection_id, allow_system=False)
+
+
+def require_collection_reader(user_id: str, collection_id: str):
+    """校验知识库读权限（本人或系统库），返回 KbCollection。"""
+    return _check_collection_access(user_id, collection_id, allow_system=True)
+
+
+def require_document_owner(user_id: str, document_id: str):
+    """校验文档写权限（仅本人，经 document → collection 反查），返回 KbDocument。"""
+    return _check_doc_access(user_id, doc_id=document_id, allow_system=False)
+
+
+def require_document_reader(user_id: str, document_id: str):
+    """校验文档读权限（本人或系统库），返回 KbDocument。"""
+    return _check_doc_access(user_id, doc_id=document_id, allow_system=True)
 
 
 def require_task_owner(user_id: str, task_id: str):
-    """校验任务归属（task_id → document → collection 反查），返回 KbDocument。"""
-    from app.db.database import SessionLocal
+    """校验任务写权限（仅本人，task_id → document → collection 反查），返回 KbDocument。"""
+    return _check_doc_access(user_id, task_id=task_id, allow_system=False)
 
-    if SessionLocal is None:
-        raise HTTPException(status_code=503, detail="元数据库不可用")
 
-    db = SessionLocal()
+def require_task_reader(user_id: str, task_id: str):
+    """校验任务读权限（本人或系统库），返回 KbDocument。"""
+    return _check_doc_access(user_id, task_id=task_id, allow_system=True)
+
+
+def require_chunk_owner(user_id: str, chunk_id: str):
+    """校验切片写权限（chunk → document → collection 反查），返回 KbChunk。"""
+    from app.models.chunk import KbChunk
+    from app.models.collection import KbCollection
+    from app.models.document import KbDocument
+
+    db = _meta_session()
     try:
-        from app.models.collection import KbCollection
-        from app.models.document import KbDocument
+        chunk = db.query(KbChunk).filter(KbChunk.id == chunk_id).first()
+        if chunk is None:
+            raise HTTPException(status_code=403, detail="无权访问该资源")
 
         doc = (
             db.query(KbDocument)
-            .filter(KbDocument.task_id == task_id, KbDocument.deleted == 0)
+            .filter(KbDocument.id == chunk.document_id, KbDocument.deleted == 0)
             .first()
         )
         if doc is None:
@@ -278,17 +367,9 @@ def require_task_owner(user_id: str, task_id: str):
         )
         if coll is None:
             raise HTTPException(status_code=403, detail="无权访问该资源")
+
         _assert_collection_owned(coll, user_id)
-        db.expunge(doc)
-        return doc
+        db.expunge(chunk)
+        return chunk
     finally:
         db.close()
-
-
-def _assert_collection_owned(coll, user_id: str) -> None:
-    """知识库归属断言：created_by 必须等于 token.userId。
-
-    无归属（created_by IS NULL）的历史库一律 403 —— 按方案 A「遗留垃圾保持不可见」。
-    """
-    if str(coll.created_by or "") != user_id:
-        raise HTTPException(status_code=403, detail="无权访问该资源")

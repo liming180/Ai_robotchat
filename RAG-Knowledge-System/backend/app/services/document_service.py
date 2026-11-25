@@ -5,8 +5,9 @@
 
 import os
 import uuid
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -27,14 +28,29 @@ class DocumentService:
 
     # ---------- 查询 ----------
     def list_by_collection(
-        self, collection_id: str, status: Optional[str] = None
-    ) -> List[KbDocument]:
+        self,
+        collection_id: str,
+        status: Optional[str] = None,
+        keyword: Optional[str] = None,
+        page: int = 1,
+        page_size: int = 0,
+    ) -> Tuple[List[KbDocument], int]:
+        """文档列表，支持状态、关键字搜索与分页（page_size<=0 时返回全量）。"""
         q = self.db.query(KbDocument).filter(
             KbDocument.collection_id == collection_id, KbDocument.deleted == 0
         )
         if status:
             q = q.filter(KbDocument.status == status)
-        return q.order_by(KbDocument.created_at.desc()).all()
+        if keyword and keyword.strip():
+            like = f"%{keyword.strip()}%"
+            q = q.filter(
+                or_(KbDocument.title.ilike(like), KbDocument.file_name.ilike(like))
+            )
+        total = q.count()
+        q = q.order_by(KbDocument.created_at.desc())
+        if page_size and page_size > 0:
+            q = q.offset((page - 1) * page_size).limit(page_size)
+        return q.all(), total
 
     def get(self, doc_id: str) -> Optional[KbDocument]:
         return (
@@ -79,6 +95,33 @@ class DocumentService:
         with open(target, "wb") as f:
             f.write(content)
         return target
+
+    @staticmethod
+    def remove_upload_file(file_path: Optional[str]) -> None:
+        """安全删除已落盘的上传文件（不存在忽略，异常仅告警不阻断删除）。"""
+        if not file_path:
+            return
+        try:
+            os.remove(file_path)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            print(f"[documents] 删除物理文件失败: {file_path} -> {e}")
+
+    def refresh_chunk_count(self, doc_id: str) -> int:
+        """重算并回写单篇文档的切片数量。"""
+        count = (
+            self.db.query(func.count(KbChunk.id))
+            .filter(KbChunk.document_id == doc_id)
+            .scalar()
+            or 0
+        )
+        self.db.query(KbDocument).filter(KbDocument.id == doc_id).update(
+            {"chunk_count": count},
+            synchronize_session=False,
+        )
+        self.db.commit()
+        return int(count)
 
     # ---------- 创建 ----------
     def create_file_doc(

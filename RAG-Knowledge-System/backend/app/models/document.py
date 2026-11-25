@@ -55,7 +55,7 @@ class KbDocument(Base):
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
     deleted = Column(Integer, nullable=False, default=0)
 
-    def to_dict(self, with_content: bool = False) -> dict:
+    def to_dict(self, with_content: bool = False, include_path: bool = False) -> dict:
         data = {
             "id": self.id,
             "collectionId": self.collection_id,
@@ -74,5 +74,6 @@ class KbDocument(Base):
         }
         if with_content:
             data["rawContent"] = self.raw_content
+        if include_path:
             data["filePath"] = self.file_path
         return data

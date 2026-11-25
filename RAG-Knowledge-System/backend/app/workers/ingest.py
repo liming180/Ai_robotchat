@@ -249,7 +249,14 @@ def run_ingest(doc_id: str) -> None:
             metadatas.append(meta)
 
         store = get_vector_store()
-        store.add_chunks(coll.id, chunk_ids, texts, metadatas)
+        total_chunks = len(chunks)
+
+        # B9：批次粒度进度平滑（50 → 99），每批 flush 后即时回写，前端可见中间进度
+        def _on_progress(done: int, total: int) -> None:
+            if total > 0:
+                _set_status(db, doc, STATUS_EMBEDDING, 50 + int(49 * done / total))
+
+        store.add_chunks(coll.id, chunk_ids, texts, metadatas, on_progress=_on_progress)
 
         # ---- 4. 回写切片元数据 ----
         from app.services.document_service import DocumentService

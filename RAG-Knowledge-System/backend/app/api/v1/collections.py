@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.response import ok
 from app.core.security import (
     require_collection_owner,
+    require_collection_reader,
     require_companion_owner,
     verify_jwt,
 )
@@ -61,14 +62,23 @@ def list_collections(
     )
 
 
+@router.get("/collections/stats", dependencies=[Depends(verify_jwt)])
+def get_collection_stats(
+    user_id: str = Depends(verify_jwt),
+    db: Session = Depends(get_db),
+):
+    """当前用户可见知识库（本人 + 系统库）聚合统计。"""
+    return ok(CollectionService(db).get_stats(owner_id=user_id))
+
+
 @router.get("/collections/{collection_id}", dependencies=[Depends(verify_jwt)])
 def get_collection(
     collection_id: str,
     user_id: str = Depends(verify_jwt),
     db: Session = Depends(get_db),
 ):
-    """知识库详情（仅本人）。"""
-    coll = require_collection_owner(user_id, collection_id)
+    """知识库详情（本人或系统级只读知识库）。"""
+    coll = require_collection_reader(user_id, collection_id)
     return ok(coll.to_dict())
 
 
@@ -82,6 +92,10 @@ def update_collection(
     """更新知识库（仅本人）。embedding_model / embedding_dim 不可修改。"""
     require_collection_owner(user_id, collection_id)
     if req.companionId is not None:
+        if not req.companionId.strip():
+            raise HTTPException(
+                status_code=400, detail="companionId 不能置空（Milvus 按角色分区）"
+            )
         # 改绑伴侣时校验新归属，且同样禁止绑到预置伴侣
         require_companion_owner(user_id, req.companionId, allow_preset=False)
 

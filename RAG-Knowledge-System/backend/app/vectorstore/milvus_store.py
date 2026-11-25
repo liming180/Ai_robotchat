@@ -198,6 +198,7 @@ class MilvusStore:
         document_id: str,
         chunk_indices: List[int],
         vector_ids: List[str],
+        on_progress=None,
     ) -> int:
         """插入切片（自动 flush）
 
@@ -208,6 +209,7 @@ class MilvusStore:
             document_id: 文档 ID
             chunk_indices: 切片序号列表
             vector_ids: 业务主键列表（{document_id}::chunk_{index}）
+            on_progress: 可选进度回调 on_progress(done: int, total: int)（B9 专用）
 
         Returns:
             插入的切片数量
@@ -235,13 +237,22 @@ class MilvusStore:
             # 「input数组最大不得超过64条」）。整篇文档一次插入会在 >64 切片时
             # 直接失败，历史回归文档都不超过 30 块所以从未暴露。
             # 按 MAX_INSERT_BATCH 切窗，末窗统一 flush 一次即可。
-            for start in range(0, len(entities), MAX_INSERT_BATCH):
+            total = len(entities)
+            done = 0
+            for start in range(0, total, MAX_INSERT_BATCH):
                 window = entities[start : start + MAX_INSERT_BATCH]
                 collection.insert(window)
+                done += len(window)
                 logger.info(
                     f"插入批次 {start}-{start + len(window) - 1}"
-                    f"（共 {len(entities)} 条）, document_id={document_id}"
+                    f"（共 {total} 条）, document_id={document_id}"
                 )
+                # B9：批次完成后通知调用层更新进度
+                if on_progress is not None:
+                    try:
+                        on_progress(done, total)
+                    except Exception:
+                        pass
             # 立即 flush（避免查询命中 0 条）
             collection.flush()
             logger.info(f"插入成功: {len(texts)} 条切片, document_id={document_id}")
@@ -471,8 +482,14 @@ class MilvusStore:
         chunk_ids: List[str],
         texts: List[str],
         metadatas: List[Dict[str, Any]],
+        on_progress=None,
     ) -> int:
-        """统一入库接口：metadata 中的 companion_id / document_id 原样保留。"""
+        """统一入库接口：metadata 中的 companion_id / document_id 原样保留。
+
+        Args:
+            on_progress: 可选进度回调 on_progress(done: int, total: int)，
+                         每个批次写入后调用（B9 进度平滑专用）。
+        """
         if not texts:
             return 0
         if not metadatas or not metadatas[0].get("companion_id"):
@@ -487,6 +504,7 @@ class MilvusStore:
             document_id=str(metadatas[0]["document_id"]),
             chunk_indices=[int(m["chunk_index"]) for m in metadatas],
             vector_ids=chunk_ids,
+            on_progress=on_progress,
         )
 
     def delete_by_document(self, document_id: str) -> int:

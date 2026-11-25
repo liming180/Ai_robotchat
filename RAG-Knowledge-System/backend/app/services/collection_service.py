@@ -2,12 +2,15 @@
 知识库集合业务逻辑。
 """
 
+import os
+import shutil
 from typing import List, Optional, Tuple
 
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.security import SYSTEM_OWNER
 from app.models.chunk import KbChunk
 from app.models.collection import KbCollection
 from app.models.document import KbDocument
@@ -29,11 +32,16 @@ class CollectionService:
         page_size: int = 20,
         owner_id: Optional[str] = None,
     ) -> Tuple[List[KbCollection], int]:
-        """知识库列表。``owner_id`` 不为空时只返回该用户创建的知识库（鉴权强制化）。"""
+        """知识库列表。``owner_id`` 不为空时返回本人创建 + 系统级只读知识库。"""
         q = self.db.query(KbCollection).filter(KbCollection.deleted == 0)
 
         if owner_id:
-            q = q.filter(KbCollection.created_by == owner_id)
+            q = q.filter(
+                or_(
+                    KbCollection.created_by == owner_id,
+                    KbCollection.created_by == SYSTEM_OWNER,
+                )
+            )
         if keyword:
             like = f"%{keyword}%"
             q = q.filter(
@@ -50,6 +58,54 @@ class CollectionService:
             .all()
         )
         return rows, total
+
+    def get_stats(self, owner_id: str) -> dict:
+        """聚合统计当前用户可见知识库（本人 + 系统库）的数量与按角色分布。"""
+        colls = (
+            self.db.query(KbCollection)
+            .filter(
+                KbCollection.deleted == 0,
+                or_(
+                    KbCollection.created_by == owner_id,
+                    KbCollection.created_by == SYSTEM_OWNER,
+                ),
+            )
+            .all()
+        )
+        total = len(colls)
+        active = sum(1 for c in colls if (c.status or "") == "active")
+        disabled = total - active
+        documents = sum(int(c.document_count or 0) for c in colls)
+        chunks = sum(int(c.chunk_count or 0) for c in colls)
+
+        by_comp: dict[str, dict] = {}
+        for c in colls:
+            cid = c.companion_id or ""
+            bucket = by_comp.setdefault(
+                cid,
+                {
+                    "companionId": c.companion_id,
+                    "collections": 0,
+                    "documents": 0,
+                    "chunks": 0,
+                },
+            )
+            bucket["collections"] += 1
+            bucket["documents"] += int(c.document_count or 0)
+            bucket["chunks"] += int(c.chunk_count or 0)
+
+        by_companion = sorted(
+            by_comp.values(),
+            key=lambda x: (-x["chunks"], -x["collections"], str(x["companionId"] or "")),
+        )
+        return {
+            "total": total,
+            "active": active,
+            "disabled": disabled,
+            "documents": documents,
+            "chunks": chunks,
+            "byCompanion": by_companion,
+        }
 
     def get(self, collection_id: str) -> Optional[KbCollection]:
         return (
@@ -113,12 +169,13 @@ class CollectionService:
         return coll
 
     def delete(self, coll: KbCollection) -> None:
-        """逻辑删除集合，物理清理文档/切片（向量由路由层负责删）。"""
+        """逻辑删除集合，物理清理文档/切片及上传目录（向量由路由层负责删）。"""
+        coll_id = coll.id
         self.db.query(KbDocument).filter(
-            KbDocument.collection_id == coll.id, KbDocument.deleted == 0
+            KbDocument.collection_id == coll_id, KbDocument.deleted == 0
         ).update({"deleted": 1}, synchronize_session=False)
 
-        self.db.query(KbChunk).filter(KbChunk.collection_id == coll.id).delete(
+        self.db.query(KbChunk).filter(KbChunk.collection_id == coll_id).delete(
             synchronize_session=False
         )
 
@@ -126,6 +183,9 @@ class CollectionService:
         coll.document_count = 0
         coll.chunk_count = 0
         self.db.commit()
+
+        upload_dir = os.path.abspath(os.path.join(settings.upload_dir, coll_id))
+        shutil.rmtree(upload_dir, ignore_errors=True)
 
     # ---------- 统计 ----------
     def refresh_counts(self, collection_id: str) -> None:

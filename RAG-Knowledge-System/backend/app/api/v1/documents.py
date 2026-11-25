@@ -3,24 +3,34 @@
 """
 
 import os
+from types import SimpleNamespace
+from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.response import ok
+from app.core.response import fail, ok
 from app.core.security import (
     require_collection_owner,
+    require_collection_reader,
     require_document_owner,
+    require_document_reader,
     verify_jwt,
 )
 from app.db.database import get_db
 from app.models.document import KbDocument
-from app.schemas.document import ManualDocumentCreateRequest, DocumentUpdateRequest
+from app.parsers import get_parser
+from app.schemas.document import (
+    ChunkPreviewRequest,
+    DocumentUpdateRequest,
+    ManualDocumentCreateRequest,
+)
 from app.services.collection_service import CollectionService
 from app.services.document_service import DocumentService
 from app.vectorstore.store import get_vector_store
-from app.workers.ingest import submit_ingest
+from app.workers.ingest import _chunk, submit_ingest
 
 router = APIRouter()
 
@@ -56,27 +66,51 @@ async def upload_documents(
     svc = DocumentService(db)
 
     allowed = settings.allowed_extensions_list
-    results = []
+    staged: list[tuple[str, bytes]] = []
+    rejected: list[dict[str, str]] = []
 
+    # 阶段 1：纯校验（不写盘、不建库、不投递任务），避免部分文件失败留下孤儿 pending 文档
     for uf in files:
         file_name = uf.filename or "unnamed"
         ext = (os.path.splitext(file_name)[1] or "").lstrip(".").lower()
 
         if ext not in allowed:
-            raise HTTPException(
-                status_code=400,
-                detail=f"不支持的文件格式: {ext or '(无扩展名)'}，仅支持 {allowed}",
+            rejected.append(
+                {
+                    "fileName": file_name,
+                    "reason": f"不支持的文件格式: {ext or '(无扩展名)'}，仅支持 {allowed}",
+                }
             )
+            continue
 
         content = await uf.read()
         if len(content) > settings.max_file_size_bytes:
-            raise HTTPException(
-                status_code=400,
-                detail=f"{file_name} 超过大小限制 {settings.max_file_size_mb}MB",
+            rejected.append(
+                {
+                    "fileName": file_name,
+                    "reason": f"超过大小限制 {settings.max_file_size_mb}MB",
+                }
             )
+            continue
         if not content:
-            raise HTTPException(status_code=400, detail=f"{file_name} 内容为空")
+            rejected.append({"fileName": file_name, "reason": "内容为空"})
+            continue
 
+        staged.append((file_name, content))
+
+    # 阶段 2：有任一非法文件则整批 400 拒绝，全部合法才落盘、建库并投递入库任务
+    if rejected:
+        return JSONResponse(
+            status_code=400,
+            content=fail(
+                "存在不支持的文件，本批未写入任何文档",
+                code="HTTP_400",
+                details={"rejected": rejected},
+            ),
+        )
+
+    results = []
+    for file_name, content in staged:
         file_path = svc.save_upload(collection_id, file_name, content)
         doc = svc.create_file_doc(
             collection_id=collection_id,
@@ -96,6 +130,7 @@ async def upload_documents(
             }
         )
 
+    CollectionService(db).refresh_counts(collection_id)
     return ok(results, message=f"已接收 {len(results)} 个文件，正在后台处理")
 
 
@@ -124,20 +159,81 @@ async def create_manual_document(
 
 
 # ------------------------------------------------------------------
-# 列表 / 详情
+# 列表 / 详情 / 分块预览
 # ------------------------------------------------------------------
+@router.post("/documents/preview-chunks", dependencies=[Depends(verify_jwt)])
+async def preview_chunks(req: ChunkPreviewRequest):
+    """分块预览调参（纯内存计算，不落库、不入向量）。"""
+    if req.chunkOverlap >= req.chunkSize:
+        raise HTTPException(status_code=400, detail="chunkOverlap 必须小于 chunkSize")
+    if not req.content.strip():
+        raise HTTPException(status_code=400, detail="预览内容不能为空")
+
+    parser = get_parser(req.fileExt)
+    if parser is None:
+        raise HTTPException(status_code=400, detail=f"不支持的文件格式: {req.fileExt}")
+
+    try:
+        items = parser.parse(
+            req.content,
+            default_title="预览文档",
+            parser_config=req.parserConfig.model_dump() if req.parserConfig else None,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    if not items:
+        return ok({"chunks": [], "total": 0, "avgChars": 0})
+
+    fake_coll = SimpleNamespace(chunk_size=req.chunkSize, chunk_overlap=req.chunkOverlap)
+    chunks = _chunk(items, fake_coll)
+    total = len(chunks)
+    avg_chars = round(sum(len(c["content"]) for c in chunks) / total) if total else 0
+    return ok(
+        {
+            "chunks": [
+                {
+                    "index": i,
+                    "title": c["title"],
+                    "content": c["content"],
+                    "charCount": len(c["content"]),
+                }
+                for i, c in enumerate(chunks)
+            ],
+            "total": total,
+            "avgChars": avg_chars,
+        }
+    )
+
+
 @router.get("/collections/{collection_id}/documents", dependencies=[Depends(verify_jwt)])
 async def list_documents(
     collection_id: str,
-    status: str = Query(None),
+    status: Optional[str] = Query(None),
+    keyword: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    pageSize: int = Query(0, ge=0, le=200),
     user_id: str = Depends(verify_jwt),
     db: Session = Depends(get_db),
 ):
-    """文档列表（含处理状态与进度；仅知识库所有者）。"""
-    require_collection_owner(user_id, collection_id)
+    """文档列表（含状态筛选、关键字搜索与分页；本人或系统级只读知识库）。"""
+    require_collection_reader(user_id, collection_id)
     _require_collection(db, collection_id)
-    docs = DocumentService(db).list_by_collection(collection_id, status)
-    return ok({"items": [d.to_dict() for d in docs], "total": len(docs)})
+    docs, total = DocumentService(db).list_by_collection(
+        collection_id,
+        status=status,
+        keyword=keyword,
+        page=page,
+        page_size=pageSize,
+    )
+    return ok(
+        {
+            "items": [d.to_dict() for d in docs],
+            "total": total,
+            "page": page,
+            "pageSize": pageSize,
+        }
+    )
 
 
 @router.get("/documents/{doc_id}", dependencies=[Depends(verify_jwt)])
@@ -147,8 +243,8 @@ async def get_document(
     user_id: str = Depends(verify_jwt),
     db: Session = Depends(get_db),
 ):
-    """文档详情，可选返回切片预览（仅知识库所有者）。"""
-    require_document_owner(user_id, doc_id)
+    """文档详情，可选返回切片预览（本人或系统级只读知识库）。"""
+    require_document_reader(user_id, doc_id)
     doc = _require_document(db, doc_id)
     data = doc.to_dict(with_content=True)
     if withChunks:
@@ -158,7 +254,7 @@ async def get_document(
 
 
 # ------------------------------------------------------------------
-# 编辑（仅手动录入的文档）
+# 编辑（所有来源支持改标题；正文编辑仅手动录入）
 # ------------------------------------------------------------------
 @router.put("/documents/{doc_id}", dependencies=[Depends(verify_jwt)])
 async def update_document(
@@ -168,11 +264,26 @@ async def update_document(
     user_id: str = Depends(verify_jwt),
     db: Session = Depends(get_db),
 ):
-    """编辑手动知识，触发重新向量化（仅知识库所有者）。"""
+    """编辑文档：仅改标题时任意来源均生效且不重建向量；改正文仅限手动录入。"""
     require_document_owner(user_id, doc_id)
     doc = _require_document(db, doc_id)
+
+    # 1) 只改标题：任何来源都允许，且不触发向量重建
+    if req.content is None:
+        if req.title is None:
+            raise HTTPException(status_code=400, detail="没有需要更新的字段")
+        doc.title = req.title.strip()
+        db.commit()
+        db.refresh(doc)
+        return ok({"documentId": doc.id, "title": doc.title}, message="标题已更新")
+
+    # 2) 改正文：仅手动录入
     if doc.source_type != "manual":
-        raise HTTPException(status_code=400, detail="仅手动录入的知识支持编辑")
+        raise HTTPException(
+            status_code=400, detail="仅手动录入的知识支持编辑正文；文件文档请重传"
+        )
+    if not req.content.strip():
+        raise HTTPException(status_code=400, detail="正文内容不能为空")
 
     svc = DocumentService(db)
     # 先清旧向量与切片
@@ -183,7 +294,8 @@ async def update_document(
         except Exception as e:
             print(f"[documents] 清理旧向量失败: {e}")
 
-    doc = svc.update_manual_doc(doc, req.title, req.content)
+    title = req.title.strip() if req.title is not None else None
+    doc = svc.update_manual_doc(doc, title, req.content)
     task_id = submit_ingest(background_tasks, doc.id)
     svc.mark_task(doc, task_id)
     return ok({"documentId": doc.id, "taskId": task_id}, message="已更新，正在重新向量化")
@@ -230,6 +342,7 @@ async def delete_document(
     doc = _require_document(db, doc_id)
     svc = DocumentService(db)
     collection_id = doc.collection_id
+    file_path = doc.file_path
 
     vector_ids = svc.prepare_delete(doc)
     if vector_ids:
@@ -238,5 +351,6 @@ async def delete_document(
         except Exception as e:
             print(f"[documents] 删除向量失败（元数据已清理）: {e}")
 
+    DocumentService.remove_upload_file(file_path)
     CollectionService(db).refresh_counts(collection_id)
     return ok({"id": doc_id}, message="删除成功")
