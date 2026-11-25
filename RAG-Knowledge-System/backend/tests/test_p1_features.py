@@ -13,6 +13,7 @@
 import re
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -32,6 +33,7 @@ from app.models.chunk import KbChunk  # noqa: E402
 from app.models.collection import KbCollection  # noqa: E402
 from app.models.document import KbDocument  # noqa: E402
 from app.services.collection_service import CollectionService  # noqa: E402
+from app.services.document_service import DocumentService  # noqa: E402
 from app.vectorstore.milvus_store import MAX_INSERT_BATCH, MilvusStore  # noqa: E402
 from main import app  # noqa: E402
 
@@ -504,6 +506,206 @@ def test_collection_stats_route(auth_headers):
             assert r.status_code == 200
             assert r.json()["data"]["chunks"] == 338
             mock_svc.return_value.get_stats.assert_called_once_with(owner_id="user-a")
+    finally:
+        _clear_overrides()
+
+
+# ------------------------------------------------------------------
+# F2：任务列表
+# ------------------------------------------------------------------
+def test_list_tasks_route_filters_and_paginates(auth_headers):
+    import app.api.v1.tasks as tasks_mod
+
+    doc = SimpleNamespace(
+        task_id="task-1",
+        id="doc-1",
+        title="知识文档",
+        status="completed",
+        progress=100,
+        error_msg=None,
+        chunk_count=3,
+        updated_at=datetime(2026, 11, 25, 12, 30, 0),
+    )
+    fake_db = MagicMock()
+    app.dependency_overrides[get_db] = lambda: fake_db
+    try:
+        with (
+            patch.object(tasks_mod, "require_collection_reader") as mock_reader,
+            patch.object(tasks_mod, "DocumentService") as mock_svc_cls,
+        ):
+            mock_svc_cls.return_value.list_tasks.return_value = ([doc], 7)
+            client = TestClient(app)
+
+            r = client.get(
+                "/api/v1/kb/tasks",
+                headers=auth_headers,
+                params={
+                    "collectionId": "coll-a",
+                    "status": "completed",
+                    "page": 2,
+                    "pageSize": 5,
+                },
+            )
+            assert r.status_code == 200
+            data = r.json()["data"]
+            assert data["total"] == 7
+            assert data["page"] == 2
+            assert data["pageSize"] == 5
+            item = data["items"][0]
+            assert item["taskId"] == "task-1"
+            assert item["documentId"] == "doc-1"
+            assert item["documentTitle"] == "知识文档"
+            assert item["status"] == "completed"
+            assert item["progress"] == 100
+            assert item["chunkCount"] == 3
+            assert item["updatedAt"].startswith("2026-11-25T12:30:00")
+            mock_reader.assert_called_once_with("user-a", "coll-a")
+            mock_svc_cls.return_value.list_tasks.assert_called_once_with(
+                "coll-a", status="completed", page=2, page_size=5
+            )
+
+            # 缺 collectionId → 422
+            assert client.get("/api/v1/kb/tasks", headers=auth_headers).status_code == 422
+            # pageSize=0 / 101 → 422
+            assert (
+                client.get(
+                    "/api/v1/kb/tasks",
+                    headers=auth_headers,
+                    params={"collectionId": "coll-a", "pageSize": 0},
+                ).status_code
+                == 422
+            )
+            assert (
+                client.get(
+                    "/api/v1/kb/tasks",
+                    headers=auth_headers,
+                    params={"collectionId": "coll-a", "pageSize": 101},
+                ).status_code
+                == 422
+            )
+            # 未登录 → 401
+            assert (
+                client.get(
+                    "/api/v1/kb/tasks", params={"collectionId": "coll-a"}
+                ).status_code
+                == 401
+            )
+    finally:
+        _clear_overrides()
+
+
+def test_list_tasks_forbidden_when_not_collection_reader(auth_headers):
+    import app.api.v1.tasks as tasks_mod
+
+    app.dependency_overrides[get_db] = lambda: MagicMock()
+    try:
+        with (
+            patch.object(
+                tasks_mod,
+                "require_collection_reader",
+                side_effect=HTTPException(status_code=403, detail="无权访问该资源"),
+            ),
+            patch.object(tasks_mod, "DocumentService") as mock_svc_cls,
+        ):
+            r = TestClient(app).get(
+                "/api/v1/kb/tasks",
+                headers=auth_headers,
+                params={"collectionId": "coll-other"},
+            )
+            assert r.status_code == 403
+            mock_svc_cls.return_value.list_tasks.assert_not_called()
+    finally:
+        _clear_overrides()
+
+
+class _RecordingQuery:
+    """记录 filter / offset / limit 调用的查询桩。"""
+
+    def __init__(self, rows, count_value):
+        self.rows = rows
+        self.count_value = count_value
+        self.filter_calls = 0
+        self.offset_arg = None
+        self.limit_arg = None
+
+    def filter(self, *args, **kwargs):
+        self.filter_calls += 1
+        return self
+
+    def count(self):
+        return self.count_value
+
+    def order_by(self, *args, **kwargs):
+        return self
+
+    def offset(self, value):
+        self.offset_arg = value
+        return self
+
+    def limit(self, value):
+        self.limit_arg = value
+        return self
+
+    def all(self):
+        return self.rows
+
+
+def test_list_tasks_service_applies_filters_and_paging():
+    rows = [SimpleNamespace(id="doc-1")]
+    q = _RecordingQuery(rows, count_value=13)
+    db = MagicMock()
+    db.query.return_value = q
+
+    result, total = DocumentService(db).list_tasks(
+        "coll-a", status="failed", page=3, page_size=5
+    )
+
+    assert result == rows
+    assert total == 13
+    # 基础过滤（collection/deleted/task_id 非空）一次 + status 一次
+    assert q.filter_calls == 2
+    assert q.offset_arg == 10
+    assert q.limit_arg == 5
+
+    # 不传 status 时只有基础过滤
+    q2 = _RecordingQuery([], count_value=0)
+    db.query.return_value = q2
+    DocumentService(db).list_tasks("coll-a")
+    assert q2.filter_calls == 1
+    assert q2.offset_arg == 0
+    assert q2.limit_arg == 20
+
+
+def test_get_task_uses_shared_service(auth_headers):
+    import app.api.v1.tasks as tasks_mod
+
+    doc = SimpleNamespace(
+        id="doc-1",
+        status="completed",
+        progress=100,
+        error_msg=None,
+        chunk_count=3,
+    )
+    app.dependency_overrides[get_db] = lambda: MagicMock()
+    try:
+        with (
+            patch.object(tasks_mod, "require_task_owner"),
+            patch.object(tasks_mod, "DocumentService") as mock_svc_cls,
+        ):
+            mock_svc_cls.return_value.get_by_task_id.return_value = doc
+            r = TestClient(app).get(
+                "/api/v1/kb/tasks/task-1", headers=auth_headers
+            )
+            assert r.status_code == 200
+            assert r.json()["data"] == {
+                "taskId": "task-1",
+                "documentId": "doc-1",
+                "status": "completed",
+                "progress": 100,
+                "errorMsg": None,
+                "chunkCount": 3,
+            }
+            mock_svc_cls.return_value.get_by_task_id.assert_called_once_with("task-1")
     finally:
         _clear_overrides()
 

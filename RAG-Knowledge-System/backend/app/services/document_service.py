@@ -59,6 +59,39 @@ class DocumentService:
             .first()
         )
 
+    def get_by_task_id(self, task_id: str) -> Optional[KbDocument]:
+        """按任务号取文档；单任务查询与任务列表共用同一张表。"""
+        return (
+            self.db.query(KbDocument)
+            .filter(KbDocument.task_id == task_id, KbDocument.deleted == 0)
+            .first()
+        )
+
+    def list_tasks(
+        self,
+        collection_id: str,
+        status: Optional[str] = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> Tuple[List[KbDocument], int]:
+        """任务列表：只取带 task_id 的文档，支持状态过滤与分页。"""
+        q = self.db.query(KbDocument).filter(
+            KbDocument.collection_id == collection_id,
+            KbDocument.deleted == 0,
+            KbDocument.task_id.isnot(None),
+        )
+        if status:
+            q = q.filter(KbDocument.status == status)
+
+        total = q.count()
+        rows = (
+            q.order_by(KbDocument.updated_at.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+            .all()
+        )
+        return rows, total
+
     def list_by_ids(self, doc_ids: List[Optional[str]]) -> List[KbDocument]:
         """批量取检索命中的文档标题；过滤空值与已删除文档。"""
         ids = [doc_id for doc_id in doc_ids if doc_id]
