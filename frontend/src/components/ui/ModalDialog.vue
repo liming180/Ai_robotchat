@@ -35,6 +35,8 @@ interface Props {
   closeOnEsc?: boolean
   /** 是否显示右上角关闭按钮 */
   showClose?: boolean
+  /** 打开时的初始焦点：card 聚焦弹窗容器（默认）；footer-first 聚焦底部第一个按钮（危险操作用，让「取消」成为默认） */
+  initialFocus?: 'card' | 'footer-first'
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -44,6 +46,7 @@ const props = withDefaults(defineProps<Props>(), {
   closeOnBackdrop: true,
   closeOnEsc: true,
   showClose: true,
+  initialFocus: 'card',
 })
 
 const emit = defineEmits<{
@@ -103,7 +106,12 @@ watch(
       lastActive = document.activeElement as HTMLElement | null
       lockScroll(true)
       await nextTick()
-      card.value?.focus()
+      if (props.initialFocus === 'footer-first') {
+        const btn = card.value?.querySelector<HTMLElement>('.modal-foot button, .modal__foot button')
+        ;(btn ?? card.value)?.focus()
+      } else {
+        card.value?.focus()
+      }
     } else {
       lockScroll(false)
       lastActive?.focus?.()
@@ -174,8 +182,8 @@ onBeforeUnmount(() => {
   display: grid;
   place-items: center;
   padding: var(--sp-6);
-  background: rgba(9, 11, 9, 0.66);
-  backdrop-filter: blur(3px);
+  background: rgba(22, 19, 15, 0.42);
+  backdrop-filter: blur(4px);
 }
 
 .modal-card {
@@ -235,7 +243,7 @@ onBeforeUnmount(() => {
 
 .modal-close:hover {
   color: var(--text-strong);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--bg-hover);
 }
 
 .modal-close svg {

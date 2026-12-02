@@ -1,0 +1,122 @@
+/* ==========================================================================
+   朝暮 · 设计变量系统
+   对齐 _design_audit/companion_prototype/styles/tokens.css
+   ========================================================================== */
+
+:root {
+  /* ---- 表面层级：暖纸分层 ---- */
+  --bg: #faf7f2;          /* 页面主底：暖米纸 */
+  --bg-soft: #ffffff;     /* 卡片 / 面板底 */
+  --bg-raise: #fcfaf6;    /* 轻浮起表面 */
+  --bg-hover: #f3ede3;    /* 悬停 / 次级标签底 */
+  --bg-sunk: #ede6da;     /* 输入框 / 轨道凹槽 */
+  --bg-tint: #fdf1ec;     /* 品牌暖橘浅底 */
+
+  /* ---- 文字：暖炭黑系 ---- */
+  --text: #2a2520;
+  --text-strong: #16130f;
+  --muted: #574e46;
+  --muted-dim: #6d6359;
+
+  /* ---- 线框 ---- */
+  --line: rgba(31, 27, 23, 0.1);
+  --line-soft: rgba(31, 27, 23, 0.06);
+  --line-strong: rgba(31, 27, 23, 0.2);
+
+  /* ---- 主色：陶土珊瑚 ---- */
+  --primary: #b8412a;
+  --primary-hover: #9c3521;
+  --on-primary: #ffffff;
+  --brand: #ff8b72;
+  --primary-soft: rgba(184, 65, 42, 0.08);
+  --primary-line: rgba(184, 65, 42, 0.28);
+
+  /* ---- 强调墨色：主行动按钮 ---- */
+  --ink: #241f1a;
+  --ink-hover: #38312a;
+  --on-ink: #faf7f2;
+
+  /* ---- 语义与情绪点缀 ---- */
+  --accent: #17705f;
+  --accent-soft: rgba(23, 112, 95, 0.09);
+  --amber: #8a5f14;
+  --amber-soft: rgba(138, 95, 20, 0.09);
+  --violet: #6b5390;
+  --slate: #4d6175;
+  --danger: #b8412a;
+  --danger-soft: rgba(184, 65, 42, 0.08);
+
+  /* ---- 字体 ---- */
+  --serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", Georgia, serif;
+  --sans: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", "SF Mono", Consolas, ui-monospace, monospace;
+
+  /* ---- 6 档字号 ---- */
+  --fs-xs: 12px;
+  --fs-sm: 14px;
+  --fs-md: 16px;
+  --fs-lg: 20px;
+  --fs-xl: 32px;
+  --fs-2xl: 52px;
+
+  --lh-tight: 1.18;
+  --lh-snug: 1.42;
+  --lh-body: 1.72;
+
+  /* ---- 间距 ---- */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+  --sp-16: 64px;
+  --sp-20: 80px;
+  --sp-24: 96px;
+
+  /* ---- 圆角 ---- */
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 16px;
+  --r-pill: 999px;
+
+  /* ---- 阴影 ---- */
+  --shadow-1: 0 1px 2px rgba(31, 27, 23, 0.06);
+  --shadow-2: 0 2px 8px rgba(31, 27, 23, 0.05), 0 14px 32px rgba(31, 27, 23, 0.08);
+  --shadow-brand: 0 10px 24px rgba(184, 65, 42, 0.22);
+
+  /* ---- 布局容器 ---- */
+  --container: 1240px;
+  --gutter: 32px;
+  --topbar-h: 72px;
+
+  /* ---- 动效 ---- */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dur: 180ms;
+
+  /* ---- 兼容旧 UI 组件所需的浅色映射 ---- */
+  --accent-line: rgba(23, 112, 95, 0.55);
+  --bone: #e8e5dc;
+  --font-sans: var(--sans);
+  --radius-sm: var(--r-sm);
+  --radius: var(--r-md);
+  --radius-card: var(--r-lg);
+  --radius-pill: var(--r-pill);
+  --shadow-card: var(--shadow-1);
+  --shadow-lift: var(--shadow-2);
+  --dur-slow: 200ms;
+  --dur-page: 240ms;
+  --muted-faint: var(--muted-dim);
+}
+
+@media (max-width: 980px) {
+  :root {
+    --gutter: 20px;
+    --topbar-h: 64px;
+    --fs-2xl: 38px;
+    --fs-xl: 26px;
+  }
+}

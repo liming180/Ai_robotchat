@@ -1,276 +1,178 @@
 <template>
-  <div class="memory">
-    <Navbar />
+  <AppShell footer-note="记忆仅你可见">
+    <main class="shell">
+      <PageHead eyebrow="Memory" title="记忆管理" lede="它记住的每一条，都来自你自己的对话。可以改，可以删，删了它就真的忘了。">
+        <template #side>
+          <BaseButton variant="ghost" size="sm" @click="exportMemories">导出记忆</BaseButton>
+          <BaseButton variant="ink" size="sm" @click="openAdd">新增一条</BaseButton>
+        </template>
+      </PageHead>
 
-    <main class="memory-main">
-      <!-- 页头 -->
-      <header class="page-head">
+      <div v-if="error" class="form-error" role="alert">
+        <AlertCircle :size="14" />
+        <span>{{ error }}</span>
+      </div>
+
+      <!-- ===== 概览 ===== -->
+      <div class="overview" aria-label="记忆概览">
+        <div class="ov"><div class="ov__num">{{ totalCount }}<small>条</small></div><span class="ov__label">总计</span></div>
+        <div class="ov"><div class="ov__num">{{ countOf('preference') + countOf('habit') }}<small>条</small></div><span class="ov__label">偏好与习惯</span></div>
+        <div class="ov"><div class="ov__num">{{ countOf('important_date') }}<small>条</small></div><span class="ov__label">重要日子</span></div>
+        <div class="ov"><div class="ov__num">{{ countOf('milestone') }}<small>条</small></div><span class="ov__label">里程碑</span></div>
+      </div>
+
+      <div class="layout">
+        <!-- ===== 左：分类 + 列表 ===== -->
         <div>
-          <p class="eyebrow">
-            <Brain :size="15" />
-            MEMORY
-          </p>
-          <h1 class="page-title">记忆管理</h1>
-          <p class="page-lead">
-            伴侣在对话里记住的关于你的事。都可以改，也可以删——删掉之后它就不再引用。
-          </p>
-        </div>
-        <p class="page-count">
-          共 {{ totalCount }} 条
-        </p>
-      </header>
-
-      <!-- 错误 -->
-      <div v-if="error" class="alert" role="alert">
-        <AlertCircle :size="15" />
-        {{ error }}
-      </div>
-
-      <!-- 分类条 -->
-      <div class="cat-strip">
-        <button type="button" class="cat-item" :class="{ 'is-active': selectedCategory === 'all' }" @click="selectedCategory = 'all'">
-          <span class="cat-item__label">
-            <Layers :size="15" />
-            全部
-          </span>
-          <strong class="cat-item__value">{{ totalCount }}<i>条</i></strong>
-        </button>
-
-        <button
-          v-for="category in memoryCategories"
-          :key="category.id"
-          type="button"
-          class="cat-item"
-          :class="{ 'is-active': selectedCategory === category.id }"
-          @click="selectedCategory = category.id"
-        >
-          <span class="cat-item__label">
-            <component :is="categoryIcon(category.id)" :size="15" />
-            {{ category.name }}
-          </span>
-          <strong class="cat-item__value">
-            {{ getMemoryCount(category.id) }}<i>条</i>
-          </strong>
-        </button>
-      </div>
-
-      <!-- 工具条 -->
-      <div class="toolbar">
-        <label class="search input-icon">
-          <Search :size="17" />
-          <input
-            v-model="searchQuery"
-            class="input"
-            type="search"
-            placeholder="搜索记忆..."
-            aria-label="搜索记忆"
-          />
-          <button
-            v-if="searchQuery"
-            type="button"
-            class="search__clear"
-            aria-label="清空搜索"
-            @click="searchQuery = ''"
-          >
-            <X :size="15" />
-          </button>
-        </label>
-
-        <p class="toolbar__count">
-          {{ filteredMemories.length }} / {{ totalCount }} 条
-        </p>
-
-        <button type="button" class="btn btn-primary toolbar__add" @click="openAddForm">
-          <Plus :size="16" />
-          新增记忆
-        </button>
-      </div>
-
-      <!-- 新增 / 编辑面板 -->
-      <CollapseTransition :max-height="320">
-        <section v-if="showForm" class="form-panel">
-          <h2 class="form-panel__title">{{ editingId ? '编辑记忆' : '新增记忆' }}</h2>
-
-          <div class="form-panel__row">
-            <label class="field form-panel__type">
-              <span>类型</span>
-              <select v-model="newMemory.type" class="select">
-                <option v-for="category in memoryCategories" :key="category.id" :value="category.id">
-                  {{ category.name }}
-                </option>
-              </select>
-            </label>
-
-            <label class="field form-panel__content">
-              <span>内容</span>
-              <input
-                v-model="newMemory.content"
-                class="input"
-                type="text"
-                placeholder="输入要记住的内容..."
-                maxlength="200"
-                @keydown.enter="saveMemory"
-              />
-            </label>
+          <div class="toolbar">
+            <button
+              v-for="cat in chips"
+              :key="cat.id"
+              type="button"
+              class="chip"
+              :aria-pressed="selectedCategory === cat.id"
+              @click="selectedCategory = cat.id"
+            >
+              {{ cat.name }} <span class="chip__n">{{ getMemoryCount(cat.id) }}</span>
+            </button>
+            <BaseInput v-model="searchQuery" type="search" size="search" placeholder="搜索记忆…" aria-label="搜索记忆" class="toolbar__search" />
           </div>
 
-          <p v-if="saveError" class="form-panel__error" role="alert">{{ saveError }}</p>
-
-          <div class="form-panel__foot">
-            <span class="small">
-              保存后会立刻参与对话检索，不需要重新开始会话。
-            </span>
-            <div class="form-panel__actions">
-              <button type="button" class="btn btn-ghost" :disabled="saving" @click="cancelForm">
-                取消
-              </button>
-              <button
-                type="button"
-                class="btn btn-primary"
-                :disabled="!newMemory.content.trim() || saving"
-                @click="saveMemory"
-              >
-                {{ saving ? '保存中…' : '保存' }}
-              </button>
-            </div>
-          </div>
-        </section>
-      </CollapseTransition>
-
-      <!-- 加载中 -->
-      <SkeletonBlock v-if="loading" variant="row" :count="4" />
-
-      <!-- 记忆列表 -->
-      <MotionStagger v-else-if="filteredMemories.length" :count="filteredMemories.length">
-        <div class="mem-list">
-          <article
-            v-for="memory in filteredMemories"
-            :key="memory.id"
-            class="mem-item stagger-item"
-          >
-            <span class="mem-item__icon">
-              <component :is="categoryIcon(memory.type)" :size="15" />
-            </span>
-
-            <div class="mem-item__copy">
-              <p class="mem-item__content">{{ memory.content }}</p>
-              <div class="mem-item__meta">
-                <span>{{ categoryName(memory.type) }}</span>
-                <span class="mem-item__sep">·</span>
-                <span>{{ formatDate(memory.createdAt) }}</span>
+          <div v-if="loading && memories.length === 0" class="mems" aria-busy="true">
+            <div v-for="n in 4" :key="n" class="mem mem--skel">
+              <SkeletonBlock width="28px" :height="28" />
+              <div class="mem__body">
+                <SkeletonBlock :height="16" />
+                <SkeletonBlock width="60%" :height="12" />
               </div>
             </div>
+          </div>
 
-            <div v-if="canEdit" class="mem-item__acts">
-              <button
-                type="button"
-                class="mem-item__act"
-                aria-label="编辑记忆"
-                @click="openEditForm(memory)"
-              >
-                <Pencil :size="15" />
-              </button>
-              <button
-                type="button"
-                class="mem-item__act mem-item__act--danger"
-                aria-label="删除记忆"
-                @click="openDeleteDialog(memory)"
-              >
-                <Trash2 :size="15" />
-              </button>
+          <EmptyState
+            v-else-if="filteredMemories.length === 0"
+            :icon="searchQuery || selectedCategory !== 'all' ? 'search' : 'brain'"
+            :title="emptyTitle"
+            :description="emptyDescription"
+          >
+            <BaseButton v-if="searchQuery || selectedCategory !== 'all'" variant="quiet" size="sm" @click="resetFilters">查看全部</BaseButton>
+            <BaseButton v-else variant="primary" size="sm" @click="openAdd">手动记一条</BaseButton>
+          </EmptyState>
+
+          <div v-else class="mems">
+            <article v-for="m in filteredMemories" :key="m.id" class="mem" :data-type="m.type">
+              <span class="mem__icon"><component :is="categoryIcon(m.type)" :size="14" /></span>
+              <div class="mem__body">
+                <p class="mem__text">{{ m.content }}</p>
+                <div class="mem__meta">
+                  <span class="mem__tag">{{ categoryName(m.type) }}</span>
+                  <span>{{ m.companionId ? companionName(m.companionId) : '手动记录' }}</span>
+                  <span>·</span>
+                  <time>{{ formatDate(m.createdAt) }}</time>
+                </div>
+              </div>
+              <div class="mem__ops">
+                <button type="button" class="opbtn" title="编辑" aria-label="编辑" @click="openEdit(m)">
+                  <Pencil :size="15" />
+                </button>
+                <button type="button" class="opbtn opbtn--warn" title="删除" aria-label="删除" @click="openDeleteDialog(m)">
+                  <Trash2 :size="15" />
+                </button>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <!-- ===== 右：说明 ===== -->
+        <aside>
+          <div class="panel">
+            <h2 class="panel__title">记忆构成</h2>
+            <div class="bars">
+              <div v-for="b in bars" :key="b.type" class="bar" :data-type="b.type">
+                <div class="bar__top"><span>{{ b.name }}</span><span>{{ b.count }}</span></div>
+                <div class="bar__track"><div class="bar__fill" :style="{ width: `${b.pct}%` }" /></div>
+              </div>
             </div>
-          </article>
-        </div>
-      </MotionStagger>
+          </div>
 
-      <!-- 空状态 -->
-      <EmptyState
-        v-else
-        icon="brain"
-        :title="emptyTitle"
-        :description="emptyDescription"
-      >
-        <button
-          v-if="searchQuery || selectedCategory !== 'all'"
-          type="button"
-          class="btn btn-ghost"
-          @click="resetFilters"
-        >
-          清除筛选条件
-        </button>
-        <button type="button" class="btn btn-primary" @click="openAddForm">
-          记一条
-        </button>
-      </EmptyState>
-
-      <!-- 说明 -->
-      <aside class="tips">
-        <div class="tips__card">
-          <h2>记忆怎么用</h2>
-          <p>每次回复前，系统会按你这句话去检索相关的记忆，取最接近的几条放进上下文。所以记忆写得具体比写得全更有用。</p>
-          <p>不相关的记忆不会被塞进去，不会影响其他话题。</p>
-        </div>
-        <div class="tips__card">
-          <h2>注意</h2>
-          <p>记忆是按账号存的，换伴侣不会丢。删除伴侣时记忆不受影响。</p>
-          <router-link class="link" to="/calendar">看看情绪日历 →</router-link>
-        </div>
-      </aside>
+          <div class="panel">
+            <h2 class="panel__title">它是怎么记的</h2>
+            <div class="howto">
+              <div class="howto__row"><span class="howto__n">01</span><span>只从你的对话里提取，不读别的地方。</span></div>
+              <div class="howto__row"><span class="howto__n">02</span><span>每条都能追溯到原伴侣，之后会回到那段对话。</span></div>
+              <div class="howto__row"><span class="howto__n">03</span><span>删掉即彻底移除，之后不会再被提起。</span></div>
+            </div>
+          </div>
+        </aside>
+      </div>
     </main>
 
-    <!-- 删除确认 -->
+    <!-- ===== 新增 / 编辑 ===== -->
     <ModalDialog
-      :model-value="Boolean(deleteTarget)"
-      title="删除这条记忆？"
-      description="删除后该记忆将从数据库与向量库中移除，不可恢复。"
+      v-model="showForm"
+      :title="editingId ? '编辑记忆' : '手动记一条'"
+      :description="editingId ? '改了之后，伴侣下次就会按新的记。' : '手动添加的记忆不会被自动改写，也不会过期。'"
       :width="440"
-      :close-on-backdrop="!deleting"
-      :close-on-esc="!deleting"
-      @update:model-value="closeDeleteDialog"
+      :close-on-backdrop="!saving"
+      :close-on-esc="!saving"
+      @close="cancelForm"
     >
-      <p v-if="deleteTarget" class="modal-quote">{{ deleteTarget.content }}</p>
-      <p v-if="deleteError" class="modal-error" role="alert">{{ deleteError }}</p>
-
+      <label class="field">
+        <span>分类</span>
+        <select v-model="newMemory.type" class="field__select" aria-label="记忆分类">
+          <option v-for="c in memoryCategories" :key="c.id" :value="c.id">{{ c.name }}</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>内容</span>
+        <textarea v-model="newMemory.content" class="field__textarea" rows="3" placeholder="比如：不吃香菜，喜欢靠窗座位" aria-label="记忆内容" />
+      </label>
+      <p v-if="saveError" class="form-error" role="alert">{{ saveError }}</p>
       <template #footer>
-        <button type="button" class="btn btn-ghost" :disabled="deleting" @click="closeDeleteDialog">
-          取消
-        </button>
-        <button type="button" class="btn btn-danger" :disabled="deleting" @click="confirmDelete">
-          {{ deleting ? '删除中…' : '确认删除' }}
-        </button>
+        <BaseButton variant="ghost" :disabled="saving" @click="cancelForm">取消</BaseButton>
+        <BaseButton variant="ink" :disabled="saving || !newMemory.content.trim()" @click="saveMemory">
+          {{ saving ? '保存中…' : editingId ? '保存' : '记住' }}
+        </BaseButton>
       </template>
     </ModalDialog>
-  </div>
+
+    <!-- ===== 删除确认 ===== -->
+    <ModalDialog
+      :model-value="deleteTarget !== null"
+      title="删除这条记忆？"
+      :description="deleteTarget ? `「${deleteTarget.content.slice(0, 40)}${deleteTarget.content.length > 40 ? '…' : ''}」` : ''"
+      :width="420"
+      :close-on-backdrop="!deleting"
+      :close-on-esc="!deleting"
+      @close="closeDeleteDialog"
+    >
+      <p class="dialog-note">删掉之后它就真的忘了，无法恢复。</p>
+      <p v-if="deleteError" class="form-error" role="alert">{{ deleteError }}</p>
+      <template #footer>
+        <BaseButton variant="ghost" :disabled="deleting" @click="closeDeleteDialog">取消</BaseButton>
+        <BaseButton variant="danger" :disabled="deleting" @click="confirmDelete">{{ deleting ? '删除中…' : '删除' }}</BaseButton>
+      </template>
+    </ModalDialog>
+  </AppShell>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
-import {
-  AlertCircle,
-  Brain,
-  CalendarDays,
-  Check,
-  Heart,
-  Layers,
-  Pencil,
-  Plus,
-  Search,
-  Sparkles,
-  Trash2,
-  X,
-} from 'lucide-vue-next'
-import Navbar from '@/components/Navbar.vue'
-import MotionStagger from '@/components/ui/MotionStagger.vue'
-import CollapseTransition from '@/components/ui/CollapseTransition.vue'
+import { AlertCircle, Brain, CalendarDays, Check, Heart, Pencil, Sparkles, Trash2 } from 'lucide-vue-next'
+import AppShell from '@/components/shell/AppShell.vue'
+import PageHead from '@/components/shell/PageHead.vue'
+import BaseButton from '@/components/base/BaseButton.vue'
+import BaseInput from '@/components/base/BaseInput.vue'
 import SkeletonBlock from '@/components/ui/SkeletonBlock.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import ModalDialog from '@/components/ui/ModalDialog.vue'
 import { useToast } from '@/composables/useToast'
+import { useCompanionStore } from '@/stores/companion'
 import { useMemoryStore } from '@/stores/memory'
 import { useMemorySystem } from '@/composables/useMemorySystem'
 import type { MemoryType } from '@/types'
 
 const memoryStore = useMemoryStore()
+const companionStore = useCompanionStore()
 const toast = useToast()
 
 const {
@@ -285,7 +187,6 @@ const {
   deleteTarget,
   deleting,
   deleteError,
-  canEdit,
   filteredMemories,
   getMemoryCount,
   load,
@@ -298,38 +199,46 @@ const {
   confirmDelete: submitDelete,
   error,
   loading,
+  memories,
 } = useMemorySystem()
 
 onMounted(() => {
-  load()
+  load().catch(() => {})
+  if (companionStore.allCompanions.length === 0) companionStore.loadCompanions().catch(() => {})
 })
 
-/** 总数从 store 的 computed 读，和 filteredMemories 同源 */
-const totalCount = computed(() => memoryStore.memories.length)
+const totalCount = computed(() => memoryStore.totalCount)
 
-/** 分类图标：用线性 SVG 替换原来的 emoji，与全站图标风格一致 */
+const chips = [{ id: 'all', name: '全部' }, ...memoryCategories]
+
+const countOf = (type: MemoryType) => memoryStore.getCountByCategory(type)
+
 const categoryIcon = (type: string) => {
   switch (type) {
-    case 'preference':
-      return Heart
-    case 'habit':
-      return Sparkles
-    case 'important_date':
-      return CalendarDays
-    case 'milestone':
-      return Check
-    default:
-      return Brain
+    case 'preference': return Heart
+    case 'habit': return Sparkles
+    case 'important_date': return CalendarDays
+    case 'milestone': return Check
+    default: return Brain
   }
 }
 
-const categoryName = (type: MemoryType | string) =>
-  memoryCategories.find((c) => c.id === type)?.name ?? String(type)
+const categoryName = (type: MemoryType | string) => memoryCategories.find(c => c.id === type)?.name ?? String(type)
 
-const emptyTitle = computed(() =>
-  searchQuery.value || selectedCategory.value !== 'all' ? '没有找到匹配的记忆' : '还没有记忆',
-)
+const companionName = (id: string) => companionStore.allCompanions.find(c => c.id === id)?.name ?? '伴侣'
 
+const bars = computed(() => {
+  const items: { type: MemoryType; name: string; count: number }[] = [
+    { type: 'preference', name: '偏好', count: countOf('preference') },
+    { type: 'habit', name: '习惯', count: countOf('habit') },
+    { type: 'important_date', name: '日子', count: countOf('important_date') },
+    { type: 'milestone', name: '里程碑', count: countOf('milestone') },
+  ]
+  const max = Math.max(1, ...items.map(i => i.count))
+  return items.map(i => ({ ...i, pct: Math.round((i.count / max) * 100) }))
+})
+
+const emptyTitle = computed(() => (searchQuery.value || selectedCategory.value !== 'all' ? '没有找到匹配的记忆' : '还没有记忆'))
 const emptyDescription = computed(() =>
   searchQuery.value || selectedCategory.value !== 'all'
     ? '换个关键词，或者切回「全部」看看。'
@@ -341,24 +250,20 @@ const resetFilters = () => {
   selectedCategory.value = 'all'
 }
 
-/** 保存后给提示：成功失败都反馈，不静默 */
+const openAdd = () => openAddForm()
+const openEdit = (m: { id: string; type: MemoryType; content: string }) => openEditForm(m as never)
+
 const saveMemory = async () => {
   const isEdit = Boolean(editingId.value)
   await submitMemory()
-  if (!saveError.value) {
-    toast.success(isEdit ? '记忆已更新' : '记忆已添加')
-  } else {
-    toast.error('保存失败，请重试')
-  }
+  if (!saveError.value) toast.success(isEdit ? '记忆已更新' : '记忆已添加')
+  else toast.error('保存失败，请重试')
 }
 
 const confirmDelete = async () => {
   await submitDelete()
-  if (!deleteError.value) {
-    toast.success('记忆已删除')
-  } else {
-    toast.error('删除失败，请重试')
-  }
+  if (!deleteError.value) toast.success('记忆已删除')
+  else toast.error('删除失败，请重试')
 }
 
 const formatDate = (date: Date) => {
@@ -368,581 +273,415 @@ const formatDate = (date: Date) => {
   if (diff < 86400000) return `${Math.floor(diff / 3600000)}小时前`
   return date.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
 }
+
+/** 导出为 JSON 文件：纯前端，不依赖后端 */
+const exportMemories = () => {
+  if (!memories.value.length) {
+    toast.info('还没有可导出的记忆')
+    return
+  }
+  const blob = new Blob([JSON.stringify(memories.value, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `zhaomu-memories-${new Date().toISOString().slice(0, 10)}.json`
+  a.click()
+  URL.revokeObjectURL(url)
+  toast.success(`已导出 ${memories.value.length} 条记忆`)
+}
 </script>
 
 <style scoped>
-.memory {
-  min-height: 100vh;
-}
-
-.memory-main {
-  width: min(920px, calc(100% - var(--gutter) * 2));
-  margin: 0 auto;
-  padding: var(--sp-14) 0 var(--sp-24);
-}
-
-/* ---------- 页头 ---------- */
-.eyebrow {
+.form-error {
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin: 0 0 13px;
-  color: var(--accent);
-  font-size: var(--fs-12);
-  font-weight: 750;
+  gap: 6px;
+  margin-top: var(--sp-4);
+  padding: 10px 12px;
+  border: 1px solid var(--danger);
+  border-radius: var(--r-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--fs-sm);
 }
 
-.page-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--sp-8);
-  padding-bottom: var(--sp-8);
-}
-
-.page-title {
-  margin: 0;
-  color: var(--text-strong);
-  font-size: clamp(30px, 4vw, var(--fs-34));
-  font-weight: 760;
-  line-height: var(--lh-tight);
-}
-
-.page-lead {
-  margin: var(--sp-3) 0 0;
-  max-width: 34em;
-  color: var(--muted);
-  font-size: var(--fs-14);
-  line-height: var(--lh-body);
-}
-
-.page-count {
-  margin: 0;
-  flex-shrink: 0;
-  color: var(--muted-faint);
-  font-size: var(--fs-13);
-}
-
-/* ---------- 分类条 ---------- */
-.cat-strip {
+/* ---------- 概览 ---------- */
+.overview {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: var(--sp-6);
+  padding: var(--sp-5) 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--bg-soft);
 }
 
-.cat-item {
-  display: block;
-  padding: var(--sp-4) var(--sp-4) var(--sp-4) 0;
-  border: 0;
-  border-right: 1px solid var(--line);
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  transition: box-shadow var(--dur) var(--ease);
+.ov {
+  padding: 0 var(--sp-6);
 }
 
-.cat-item:last-child {
-  border-right: 0;
+.ov + .ov {
+  border-left: 1px solid var(--line-soft);
 }
 
-.cat-item__label {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--muted);
-  font-size: var(--fs-13);
-  transition: color var(--dur) var(--ease);
-}
-
-.cat-item__value {
-  display: flex;
-  align-items: baseline;
-  gap: 3px;
-  margin-top: 6px;
-  color: var(--text-strong);
-  font-size: var(--fs-22);
-  font-weight: 720;
+.ov__num {
+  font-family: var(--serif);
+  font-size: var(--fs-xl);
+  font-weight: 600;
   line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-
-.cat-item__value i {
-  font-style: normal;
-  color: var(--muted-faint);
-  font-size: var(--fs-12);
-  font-weight: 400;
-}
-
-.cat-item:hover .cat-item__label {
   color: var(--text-strong);
 }
 
-.cat-item.is-active {
-  box-shadow: inset 0 -2px 0 var(--accent);
+.ov__num small {
+  margin-left: 3px;
+  font-family: var(--sans);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  color: var(--muted-dim);
 }
 
-.cat-item.is-active .cat-item__label,
-.cat-item.is-active .cat-item__value {
-  color: var(--accent);
+.ov__label {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--fs-xs);
+  color: var(--muted-dim);
 }
 
-/* ---------- 工具条 ---------- */
+/* ---------- 双栏 ---------- */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: var(--sp-8);
+  align-items: start;
+  padding: var(--sp-8) 0 var(--sp-4);
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-3);
-  padding: var(--sp-4) 0;
+  gap: var(--sp-2);
+  padding-bottom: var(--sp-4);
 }
 
-.search {
-  position: relative;
-  flex: 1 1 240px;
-  max-width: 320px;
-}
-
-.input-icon > svg {
-  position: absolute;
-  left: 14px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--muted-faint);
-  pointer-events: none;
-}
-
-.input {
-  width: 100%;
-  min-height: 42px;
-  padding: 10px 38px 10px 42px;
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  border-radius: var(--radius-card);
-  color: var(--text);
-  background: var(--bg);
-  font-size: var(--fs-13);
-  transition:
-    border-color var(--dur) var(--ease),
-    box-shadow var(--dur) var(--ease);
-}
-
-.input::placeholder {
-  color: var(--muted-faint);
-}
-
-.input:focus {
-  outline: none;
-  border-color: var(--accent-line);
-  box-shadow: var(--ring-accent);
-}
-
-.search__clear {
-  position: absolute;
-  right: 8px;
-  top: 50%;
-  display: grid;
-  width: 24px;
-  height: 24px;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  color: var(--muted-faint);
-  background: transparent;
-  transform: translateY(-50%);
-  cursor: pointer;
-}
-
-.search__clear:hover {
-  color: var(--text);
-}
-
-.toolbar__count {
-  margin: 0;
-  color: var(--muted-faint);
-  font-size: var(--fs-13);
-  white-space: nowrap;
-}
-
-.toolbar__add {
+.toolbar__search {
   margin-left: auto;
+  min-width: 180px;
 }
 
-/* ---------- 按钮 ---------- */
-.btn {
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  padding: 0 var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--bg-soft);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  transition: all var(--dur) var(--ease);
+}
+
+.chip:hover {
+  border-color: var(--line-strong);
+}
+
+.chip[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--on-ink);
+  border-color: var(--ink);
+}
+
+.chip__n {
+  font-size: var(--fs-xs);
+  color: var(--muted-dim);
+}
+
+.chip[aria-pressed='true'] .chip__n {
+  color: var(--on-ink);
+  opacity: 0.72;
+}
+
+/* ---------- 记忆列表 ---------- */
+.mems {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.mem {
+  --mem-color: var(--accent);
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  gap: var(--sp-4);
+  padding: var(--sp-4) var(--sp-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-soft);
+  box-shadow: var(--shadow-1);
+  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+
+.mem[data-type='preference'] { --mem-color: var(--accent); }
+.mem[data-type='habit'] { --mem-color: var(--amber); }
+.mem[data-type='important_date'] { --mem-color: var(--primary); }
+.mem[data-type='milestone'] { --mem-color: var(--violet); }
+
+.mem:hover {
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-2);
+}
+
+.mem--skel:hover {
+  border-color: var(--line);
+  box-shadow: var(--shadow-1);
+}
+
+.mem__icon {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--mem-color) 12%, transparent);
+  color: var(--mem-color);
+}
+
+.mem__body {
+  min-width: 0;
+}
+
+.mem__text {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.68;
+  color: var(--text);
+}
+
+.mem__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--muted-dim);
+}
+
+.mem__tag {
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--mem-color) 12%, transparent);
+  color: var(--mem-color);
+}
+
+.mem__ops {
+  display: flex;
+  gap: 4px;
+  align-self: start;
+}
+
+.opbtn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 16px;
+  width: 34px;
+  height: 34px;
   border: 0;
-  border-radius: var(--radius);
-  font-size: var(--fs-13);
-  font-weight: 650;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background var(--dur) var(--ease),
-    border-color var(--dur) var(--ease),
-    opacity var(--dur) var(--ease);
-}
-
-.btn-primary {
-  color: var(--on-primary);
-  background: var(--primary);
-  box-shadow: var(--shadow-primary);
-}
-
-.btn-primary:hover:not(:disabled) {
-  background: var(--primary-hover);
-}
-
-.btn-ghost {
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  color: var(--text);
+  border-radius: var(--r-sm);
   background: transparent;
+  color: var(--muted-dim);
+  cursor: pointer;
 }
 
-.btn-ghost:hover:not(:disabled) {
-  border-color: var(--line-strong);
-  background: rgba(255, 255, 255, 0.04);
-}
-
-.btn-danger {
-  border: 1px solid var(--primary-line);
-  color: var(--primary);
-  background: var(--danger-soft);
-}
-
-.btn-danger:hover:not(:disabled) {
-  background: rgba(255, 139, 114, 0.16);
-}
-
-.btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-/* ---------- 提示 ---------- */
-.alert {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: var(--sp-4);
-  padding: 11px 14px;
-  border: 1px solid var(--primary-line);
-  border-radius: var(--radius);
-  background: var(--danger-soft);
-  color: var(--primary-hover);
-  font-size: var(--fs-13);
-}
-
-/* ---------- 新增面板 ---------- */
-.form-panel {
-  margin-bottom: var(--sp-4);
-  padding: var(--sp-5);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--bg-soft);
-}
-
-.form-panel__title {
-  margin: 0 0 var(--sp-4);
+.opbtn:hover {
   color: var(--text-strong);
-  font-size: var(--fs-16);
-  font-weight: 700;
+  background: var(--bg-hover);
 }
 
-.form-panel__row {
+.opbtn--warn:hover {
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
+/* ---------- 右栏 ---------- */
+.panel {
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--bg-soft);
+  padding: var(--sp-5);
+  box-shadow: var(--shadow-1);
+}
+
+.panel + .panel {
+  margin-top: var(--sp-5);
+}
+
+.panel__title {
+  margin: 0 0 var(--sp-4);
+  font-family: var(--serif);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.bars {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.bar {
+  --bar-color: var(--accent);
+}
+
+.bar[data-type='preference'] { --bar-color: var(--accent); }
+.bar[data-type='habit'] { --bar-color: var(--amber); }
+.bar[data-type='important_date'] { --bar-color: var(--primary); }
+.bar[data-type='milestone'] { --bar-color: var(--violet); }
+
+.bar__top {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  margin-bottom: 6px;
+  font-size: var(--fs-sm);
+  color: var(--text);
+}
+
+.bar__top span:last-child {
+  margin-left: auto;
+  font-size: var(--fs-xs);
+  color: var(--muted-dim);
+}
+
+.bar__track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--bg-sunk);
+  overflow: hidden;
+}
+
+.bar__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--bar-color);
+  transition: width 260ms var(--ease);
+}
+
+.howto {
+  display: flex;
+  flex-direction: column;
   gap: var(--sp-3);
 }
 
-.form-panel__type {
-  flex: 0 0 160px;
+.howto__row {
+  display: flex;
+  gap: var(--sp-3);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  color: var(--muted);
 }
 
-.form-panel__content {
-  flex: 1 1 240px;
+.howto__n {
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  color: var(--primary);
+  padding-top: 2px;
+}
+
+/* ---------- 表单 ---------- */
+.field {
+  display: block;
+  margin-bottom: var(--sp-4);
 }
 
 .field > span {
   display: block;
-  margin-bottom: var(--sp-2);
+  margin-bottom: 6px;
+  font-size: var(--fs-sm);
   color: var(--text);
-  font-size: var(--fs-13);
-  font-weight: 650;
 }
 
-.select {
+.field__select,
+.field__textarea {
   width: 100%;
   min-height: 42px;
-  padding: 10px 38px 10px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  border-radius: var(--radius-card);
-  color: var(--text);
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
   background: var(--bg);
-  font-size: var(--fs-13);
-  appearance: none;
-  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23aaa9a2' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6.5 4 4 4-4'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 14px center;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
 }
 
-.select:focus {
+.field__textarea {
+  padding: 10px 12px;
+  line-height: 1.7;
+  resize: vertical;
+}
+
+.field__select:focus,
+.field__textarea:focus {
   outline: none;
-  border-color: var(--accent-line);
-  box-shadow: var(--ring-accent);
+  border-color: var(--primary-line);
+  box-shadow: 0 0 0 3px var(--primary-soft);
 }
 
-.form-panel__error {
-  margin: var(--sp-3) 0 0;
-  color: var(--primary-hover);
-  font-size: var(--fs-13);
-}
-
-.form-panel__foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  margin-top: var(--sp-4);
-  padding-top: var(--sp-3);
-  border-top: 1px solid var(--line);
-}
-
-.form-panel__actions {
-  display: flex;
-  gap: var(--sp-2);
-}
-
-.small {
-  color: var(--muted-faint);
-  font-size: var(--fs-12);
-}
-
-/* ---------- 记忆列表 ---------- */
-.mem-list {
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--bg-soft);
-}
-
-.mem-item {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-4);
-  padding: var(--sp-4) var(--sp-5);
-  border-bottom: 1px solid var(--line);
-  transition: background var(--dur) var(--ease);
-}
-
-.mem-item:last-child {
-  border-bottom: 0;
-}
-
-.mem-item:hover {
-  background: rgba(255, 255, 255, 0.03);
-}
-
-.mem-item__icon {
-  display: grid;
-  width: 32px;
-  height: 32px;
-  flex-shrink: 0;
-  place-items: center;
-  border-radius: var(--radius-sm);
-  color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.mem-item__copy {
-  min-width: 0;
-  flex: 1;
-}
-
-.mem-item__content {
+.dialog-note {
   margin: 0;
-  color: var(--text);
-  font-size: var(--fs-14);
-  line-height: 1.65;
-  word-break: break-word;
-}
-
-.mem-item__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-  margin-top: 5px;
-  color: var(--muted-faint);
-  font-size: var(--fs-12);
-}
-
-.mem-item__sep {
-  color: var(--muted-faint);
-}
-
-.mem-item__acts {
-  display: flex;
-  flex-shrink: 0;
-  gap: 2px;
-  opacity: 0;
-  transition: opacity var(--dur) var(--ease);
-}
-
-.mem-item:hover .mem-item__acts {
-  opacity: 1;
-}
-
-.mem-item__act {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  place-items: center;
-  border: 0;
-  border-radius: var(--radius-sm);
-  color: var(--muted-faint);
-  background: transparent;
-  cursor: pointer;
-  transition:
-    color var(--dur) var(--ease),
-    background var(--dur) var(--ease);
-}
-
-.mem-item__act:hover {
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.mem-item__act--danger:hover {
-  color: var(--primary);
-  background: var(--danger-soft);
-}
-
-/* ---------- 说明 ---------- */
-.tips {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-3);
-  margin-top: var(--sp-6);
-}
-
-.tips__card {
-  padding: var(--sp-5);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--bg-soft);
-}
-
-.tips__card h2 {
-  margin: 0 0 var(--sp-3);
-  color: var(--text-strong);
-  font-size: var(--fs-13);
-  font-weight: 650;
-}
-
-.tips__card p {
-  margin: 0;
+  font-size: var(--fs-sm);
   color: var(--muted);
-  font-size: var(--fs-13);
-  line-height: 1.7;
 }
 
-.tips__card p + p {
-  margin-top: var(--sp-3);
-}
-
-.link {
-  display: inline-flex;
-  align-items: center;
-  min-height: 24px;
-  margin-top: var(--sp-3);
-  color: var(--accent);
-  font-size: var(--fs-13);
-}
-
-.link:hover {
-  text-decoration: underline;
-}
-
-/* ---------- 弹窗 ---------- */
-.modal-quote {
-  margin: 0;
-  padding: var(--sp-3) var(--sp-4);
-  border-left: 2px solid var(--line-strong);
-  color: var(--text);
-  font-size: var(--fs-14);
-  line-height: 1.7;
-  word-break: break-word;
-}
-
-.modal-error {
-  margin: var(--sp-3) 0 0;
-  color: var(--primary-hover);
-  font-size: var(--fs-13);
-}
-
-/* ---------- 响应式 ---------- */
-@media (max-width: 900px) {
-  .cat-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .cat-item {
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .cat-item:nth-child(odd) {
-    border-right: 1px solid var(--line);
-  }
-
-  .cat-item:last-child {
-    border-bottom: 0;
-  }
-
-  .tips {
+/* ---------- 响应式：统一 980 / 640 ---------- */
+@media (max-width: 980px) {
+  .layout {
     grid-template-columns: 1fr;
   }
-}
 
-@media (max-width: 760px) {
-  .memory-main {
-    padding: var(--sp-10) 0 var(--sp-16);
+  .overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--sp-5) 0;
   }
 
-  .page-head {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--sp-3);
+  .ov:nth-child(odd) {
+    border-left: 0;
   }
 
-  .search {
-    max-width: none;
+  .ov:nth-child(3),
+  .ov:nth-child(4) {
+    border-top: 1px solid var(--line-soft);
+    padding-top: var(--sp-5);
   }
 
-  .toolbar__count {
-    display: none;
-  }
-
-  .toolbar__add {
+  .toolbar__search {
     margin-left: 0;
     width: 100%;
   }
+}
 
-  .form-panel__type {
-    flex: 1 1 100%;
-  }
-
-  .mem-item {
+@media (max-width: 640px) {
+  .mem {
+    grid-template-columns: 24px minmax(0, 1fr);
     padding: var(--sp-4);
   }
 
-  .mem-item__acts {
-    opacity: 1;
+  .mem__icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .mem__ops {
+    grid-column: 2;
+    justify-content: flex-end;
   }
 }
 </style>

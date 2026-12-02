@@ -21,6 +21,20 @@ export function useStreamingChat() {
     streamingContent.value = ''
 
     try {
+      const { isMockEnabled, mockReplyForCompanion } = await import('@/mocks')
+      if (isMockEnabled()) {
+        const reply = mockReplyForCompanion(companionId)
+        for (let i = 1; i <= reply.length; i += 3) {
+          const slice = reply.slice(0, i)
+          streamingContent.value = slice
+          onChunk?.(slice)
+          await new Promise(r => setTimeout(r, 24))
+        }
+        streamingContent.value = reply
+        onChunk?.(reply)
+        return reply
+      }
+
       // 根据是否启用RAG选择不同的API端点
       const endpoint = enableRAG ? '/api/v1/ai/chat/langchain/stream' : '/api/v1/ai/chat/stream'
       const headers: Record<string, string> = { 'Content-Type': 'application/json' }
@@ -88,6 +102,9 @@ export function useStreamingChat() {
     historyMessages: Array<{ role: string; content: string }>,
   ): Promise<string[]> {
     try {
+      const { isMockEnabled, getMockSuggestions } = await import('@/mocks')
+      if (isMockEnabled()) return getMockSuggestions()
+
       const res = await fetch(`${getAiBase()}/api/v1/ai/suggestions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

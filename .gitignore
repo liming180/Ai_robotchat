@@ -114,3 +114,6 @@ deploy/milvus/ops.local.md
 
 # 临时联调产物（含真实 JWT 令牌，2026-11-25 可用性收口时发现未忽略，不入库）
 .tmp-rag/
+
+# 前端重做审查目录与原型快照（仅本地使用，不入库）
+_design_audit/

@@ -18,7 +18,7 @@ export const MEMORY_CATEGORIES: MemoryCategory[] = [
   { id: 'milestone', name: '里程碑', icon: '🏆' },
 ]
 
-/** Python `GET /api/v1/memory/{userId}` 的单条结构 */
+/** Python `GET /api/v1/memory/{userId}` 的单条结构（companionId 为补齐缺口可选字段） */
 interface MemoryDto {
   id: string | number
   userId: string
@@ -26,6 +26,7 @@ interface MemoryDto {
   keyword?: string | null
   content?: string | null
   createdAt?: string | null
+  companionId?: string | null
 }
 
 const MEMORY_TYPES: MemoryType[] = ['preference', 'habit', 'important_date', 'milestone']
@@ -43,6 +44,7 @@ const toMemory = (dto: MemoryDto): Memory => ({
   type: normalizeType(dto.type),
   content: dto.content || '',
   createdAt: dto.createdAt ? new Date(dto.createdAt) : new Date(),
+  companionId: dto.companionId || undefined,
 })
 
 export const useMemoryStore = defineStore('memory', () => {
@@ -62,6 +64,7 @@ export const useMemoryStore = defineStore('memory', () => {
             type: normalizeType(m.type),
             content: m.content || '',
             createdAt: new Date(m.createdAt ?? Date.now()),
+            companionId: m.companionId || undefined,
           }))
         : []
     } catch {
@@ -215,6 +218,10 @@ export const useMemoryStore = defineStore('memory', () => {
 
   const totalCount = computed(() => memories.value.length)
 
+  /** 按伴侣过滤的记忆派生；后端未带 companionId 时返回空数组，不填假数据 */
+  const memoriesOf = (companionId: string) =>
+    companionId ? memories.value.filter(m => m.companionId === companionId) : []
+
   return {
     memories,
     categories: MEMORY_CATEGORIES,
@@ -222,6 +229,7 @@ export const useMemoryStore = defineStore('memory', () => {
     error,
     fromCache,
     totalCount,
+    memoriesOf,
     loadMemories,
     getCountByCategory,
     filterByCategory,

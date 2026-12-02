@@ -73,7 +73,7 @@ const iconPaths: Record<string, string> = {
   align-content: center;
   gap: var(--sp-3);
   padding: var(--sp-12);
-  border: 1px dashed rgba(255, 255, 255, 0.14);
+  border: 1px dashed var(--line-strong);
   border-radius: var(--radius-card);
   text-align: center;
 }

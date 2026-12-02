@@ -38,7 +38,7 @@ const props = withDefaults(defineProps<Props>(), {
   stroke: 3,
   showLabel: false,
   color: 'var(--accent)',
-  trackColor: 'rgba(255,255,255,0.12)',
+  trackColor: 'var(--bg-sunk)',
   duration: 600,
 })
 

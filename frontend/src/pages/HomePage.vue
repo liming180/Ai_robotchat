@@ -1,512 +1,491 @@
 <template>
-  <MotionPage>
-    <div class="home">
-      <Navbar />
+  <AppShell footer-note="对话内容仅你可见">
+    <!-- ===== Hero ===== -->
+    <section class="hero">
+      <div class="shell hero__in">
+        <div class="hero__copy">
+          <p class="eyebrow">ZHAOMU</p>
+          <h1 class="h-xl">
+            <span class="line">一个<em class="em-primary">会记住</em>你</span>
+            <span class="line">每一句话的陪伴者</span>
+          </h1>
+          <p class="lede">
+            从今天的天气到你上个月提过的那场面试，它都记着。多位性格不同的伴侣随时在线，也可以造一个只属于你的。
+          </p>
+          <div class="hero__actions">
+            <BaseButton variant="ink" @click="startChat">开始聊天</BaseButton>
+            <BaseButton variant="ghost" @click="router.push('/create')">创建专属伴侣</BaseButton>
+          </div>
+          <ul class="trust">
+            <li>长期记忆，越聊越懂你</li>
+            <li>支持文字与图片</li>
+            <li>情绪轨迹可回看</li>
+            <li>对话仅你可见</li>
+          </ul>
+        </div>
 
-      <!-- ===== Hero ===== -->
-      <section class="hero">
-        <div class="hero-inner">
-          <div class="hero-copy">
-            <p class="eyebrow">
-              <Sparkles :size="15" />
-              AI COMPANION
-            </p>
-            <h1 class="hero-title">
-              一个会记住你<em>每一句话</em>的陪伴者
-            </h1>
-            <p class="hero-lead">
-              从今天的天气到你上个月提过的那场面试，它都记着。四位性格不同的伴侣随时在线，
-              你也可以捏一个只属于自己的。
-            </p>
-
-            <div class="hero-actions">
-              <button type="button" class="btn-primary btn-lg" @click="router.push('/square')">
-                开始聊天
-                <ArrowRight :size="17" />
-              </button>
-              <button type="button" class="btn-ghost btn-lg" @click="router.push('/create')">
-                创建专属伴侣
-              </button>
-            </div>
-
-            <ul class="hero-notes">
-              <li><Check :size="15" /> 长期记忆，越聊越懂你</li>
-              <li><Check :size="15" /> 支持文字与图片</li>
-              <li><Check :size="15" /> 情绪轨迹可回看</li>
-            </ul>
+        <aside class="preview" aria-label="聊天预览">
+          <div v-if="previewTabs.length > 1" class="preview__tabs">
+            <button
+              v-for="c in previewTabs"
+              :key="c.id"
+              type="button"
+              class="preview__tab"
+              :aria-pressed="activePreviewId === c.id"
+              @click="switchPreview(c.id)"
+            >
+              {{ c.name }} · {{ c.personality.slice(0, 2) }}
+            </button>
           </div>
 
-          <!-- 对话预览卡 -->
-          <div class="hero-preview">
-            <div class="preview-card">
-              <div class="preview-head">
-                <AvatarImage name="小暖" seed="preview-warm" size="md" />
-                <div class="preview-peer">
-                  <p class="preview-name">小暖</p>
-                  <p class="preview-status">在线 · 日常聊天</p>
-                </div>
-                <div class="preview-intimacy">
-                  <span>默契 82%</span>
-                  <ProgressRing :value="82" :size="34" :stroke="2.5" />
-                </div>
-              </div>
-
-              <div class="preview-bubbles">
-                <div class="bubble bubble--ai">
-                  <TypewriterText
-                    text="今天面试怎么样？早上你说有点紧张，我一直记着这件事。"
-                    :max-duration="1800"
-                  />
-                </div>
-                <div class="bubble bubble--me">比想象中顺利，聊了快四十分钟。</div>
-                <div class="bubble bubble--ai">那就好。你上周担心的那个技术问题，他们有问到吗？</div>
-              </div>
-
-              <div class="preview-input">
-                <span>和小暖说点什么…</span>
-                <span class="preview-send">
-                  <Send :size="15" />
-                </span>
+          <div v-if="activeCompanion" class="preview__head">
+            <span class="avatar avatar--md">
+              <AvatarImage :src="resolveCompanionAvatar(activeCompanion.avatar)" :name="activeCompanion.name" :seed="activeCompanion.id" />
+            </span>
+            <div class="preview__who">
+              <div class="preview__name">{{ activeCompanion.name }}</div>
+              <div class="preview__status">
+                <span class="dot-live" />
+                <span>在线 · {{ activeCompanion.category }}</span>
               </div>
             </div>
+            <span class="preview__sync">默契 {{ activeCompanion.intimacy }}%</span>
+          </div>
 
-            <div class="preview-badge">
-              <Brain :size="15" />
-              已记住 24 条关于你的记忆
+          <div ref="bubblesEl" class="bubbles" aria-live="polite">
+            <div
+              v-for="(m, i) in previewMessages"
+              :key="i"
+              class="bubble"
+              :class="m.from === 'me' ? 'bubble--me' : 'bubble--them'"
+            >
+              {{ m.text }}
+            </div>
+            <div v-if="previewReplying" class="bubble bubble--them bubble--typing">…</div>
+          </div>
+
+          <form class="composer" @submit.prevent="sendPreview">
+            <input
+              v-model="previewDraft"
+              type="text"
+              :placeholder="`和${activeCompanion?.name ?? ''}说点什么，按回车试聊…`"
+              aria-label="试聊输入框"
+            />
+            <button type="submit" class="composer__send" aria-label="发送试聊" :disabled="previewReplying">
+              <ArrowRight :size="16" />
+            </button>
+          </form>
+
+          <div class="preview__foot">
+            <span v-if="showMemCount"><b>已记住 {{ memoryStore.totalCount }} 条</b> 关于你的记忆</span>
+            <router-link v-if="activeCompanion" class="preview__enter" :to="`/chat/${activeCompanion.id}`">
+              进入完整对话 →
+            </router-link>
+            <router-link v-else to="/square">进入伴侣广场 →</router-link>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ===== 数字条 ===== -->
+    <section class="shell" aria-label="产品数据">
+      <div class="stats">
+        <div v-if="companionStore.allCompanions.length > 0" class="stat">
+          <div class="stat__num">{{ companionStore.allCompanions.length }}<span>位</span></div>
+          <div class="stat__label">可选伴侣</div>
+          <div class="stat__note">开箱即用，也可自定义</div>
+        </div>
+        <div class="stat">
+          <div class="stat__num">3<span>秒</span></div>
+          <div class="stat__label">平均首次回复</div>
+          <div class="stat__note">流式输出，边想边说</div>
+        </div>
+        <div v-if="showMemCount" class="stat">
+          <div class="stat__num">{{ memoryStore.totalCount }}<span>条</span></div>
+          <div class="stat__label">已归档记忆</div>
+          <div class="stat__note">偏好 / 习惯 / 日子 / 里程碑</div>
+        </div>
+        <div class="stat">
+          <div class="stat__num">100<span>%</span></div>
+          <div class="stat__label">对话仅自己可见</div>
+          <div class="stat__note">记忆与记录随时可删</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== 四件事 ===== -->
+    <section class="band">
+      <div class="shell">
+        <SectionHead
+          kicker="它和普通聊天机器人的区别"
+          title="四件事，比问答更深"
+          desc="不是每次从零开始。你说过的话、当时的情绪、喜欢的东西，都成为下一次对话的起点。"
+        />
+        <div class="caps">
+          <router-link v-for="(item, index) in capabilities" :key="item.title" class="cap" :to="item.to">
+            <div class="cap__idx">{{ String(index + 1).padStart(2, '0') }}</div>
+            <div>
+              <div class="cap__title">{{ item.title }}</div>
+              <div class="cap__sub">{{ item.sub }}</div>
+            </div>
+            <p class="cap__desc">{{ item.detail }}</p>
+            <span class="cap__go">{{ item.go }} <ArrowRight :size="14" /></span>
+          </router-link>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== 伴侣卡 ===== -->
+    <section class="band">
+      <div class="shell">
+        <SectionHead kicker="今天想和谁聊" :title="presetCards.length ? '四位预置伴侣' : '可选伴侣'">
+          <template #action>
+            <BaseButton variant="quiet" size="sm" @click="router.push('/square')">查看全部 →</BaseButton>
+          </template>
+        </SectionHead>
+
+        <div v-if="companionStore.loading && presetCards.length === 0" class="companions" aria-busy="true">
+          <div v-for="n in 4" :key="n" class="card card--skel">
+            <SkeletonBlock :height="172" />
+            <div class="card__body">
+              <SkeletonBlock width="96px" :height="22" />
+              <SkeletonBlock :height="14" />
+              <SkeletonBlock :height="14" />
+              <SkeletonBlock :height="42" />
             </div>
           </div>
         </div>
-      </section>
 
-      <!-- ===== 数字条 ===== -->
-      <div class="stats-wrap">
-        <div class="stats">
-          <div class="stat">
-            <b><AnimatedNumber :value="4" /><i>位</i></b>
-            <span>预置伴侣，开箱即用</span>
+        <EmptyState
+          v-else-if="!companionStore.error && presetCards.length === 0"
+          title="还没有可选的伴侣"
+          description="去创建页造一位只属于你的伴侣吧。"
+        >
+          <BaseButton variant="primary" size="sm" @click="router.push('/create')">去创建</BaseButton>
+        </EmptyState>
+
+        <div v-else-if="presetCards.length" class="companions">
+          <article v-for="c in presetCards" :key="c.id" class="card">
+            <router-link class="card__cover" :style="coverStyle(c)" :to="`/chat/${c.id}`" :aria-label="`和${c.name}开始聊天`">
+              <span class="card__art">
+                <AvatarImage :src="resolveCompanionAvatar(c.avatar)" :name="c.name" :seed="c.id" />
+              </span>
+              <span class="card__tone">{{ c.personality }}</span>
+            </router-link>
+            <div class="card__body">
+              <div class="card__who">
+                <span class="card__name">{{ c.name }}</span>
+                <span class="card__trait">{{ c.category }}</span>
+              </div>
+              <p class="card__desc">{{ c.description }}</p>
+              <ul class="tags">
+                <li v-for="tag in c.tags" :key="tag">{{ tag }}</li>
+              </ul>
+              <div class="card__foot">
+                <div class="card__match"><span>默契</span><b>{{ c.intimacy }}%</b></div>
+                <div class="meter"><i :style="{ width: `${Math.max(c.intimacy, 3)}%` }" /></div>
+                <router-link class="card__cta" :to="`/chat/${c.id}`">
+                  开始聊天 <span aria-hidden="true">→</span>
+                </router-link>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== 三步 + CTA ===== -->
+    <section class="band">
+      <div class="shell">
+        <SectionHead
+          kicker="怎么开始"
+          title="三步，十分钟内进入状态"
+          desc="不用读文档，也不用先配置。第一句聊完，它就开始记了。"
+        />
+        <div class="steps">
+          <div v-for="(step, index) in steps" :key="step.title" class="step">
+            <div class="step__num">{{ String(index + 1).padStart(2, '0') }}</div>
+            <h3>{{ step.title }}</h3>
+            <p>{{ step.desc }}</p>
           </div>
-          <div class="stat">
-            <b><AnimatedNumber :value="3" /><i>秒</i></b>
-            <span>平均首次回复时间</span>
+        </div>
+
+        <div class="closer">
+          <div class="closer__text">
+            <h2 class="h-lg">先聊一句，不收钱</h2>
+            <p class="lede closer__lede">预置伴侣全部免费，创建自己的伴侣也不需要额外付费。</p>
           </div>
-          <div class="stat">
-            <b><AnimatedNumber :value="24" /><i>条</i></b>
-            <span>记忆容量（示例）</span>
-          </div>
-          <div class="stat">
-            <b><AnimatedNumber :value="100" /><i>%</i></b>
-            <span>对话内容仅自己可见</span>
+          <div class="closer__actions">
+            <BaseButton variant="ink" @click="router.push('/square')">进入伴侣广场</BaseButton>
+            <BaseButton variant="ghost" @click="router.push('/create')">先创建</BaseButton>
           </div>
         </div>
       </div>
-
-      <!-- ===== 能力 ===== -->
-      <section class="section">
-        <div class="section-inner">
-          <ScrollReveal>
-            <div class="section-head">
-              <div>
-                <p class="section-kicker">它和普通聊天机器人的区别</p>
-                <h2 class="section-title">四件事比问答更深</h2>
-              </div>
-              <p class="section-desc">
-                不是每次从零开始。你说过的话、当时的情绪、喜欢的东西，都成为下一次对话的起点。
-              </p>
-            </div>
-          </ScrollReveal>
-
-          <div class="capabilities">
-            <ScrollReveal
-              v-for="(item, index) in capabilities"
-              :key="item.title"
-              :delay="index * 70"
-            >
-              <router-link class="capability" :to="item.to">
-                <span class="capability__idx">{{ String(index + 1).padStart(2, '0') }}</span>
-                <div class="capability__title">
-                  <h3>{{ item.title }}</h3>
-                  <p>{{ item.sub }}</p>
-                </div>
-                <p class="capability__detail">{{ item.detail }}</p>
-                <span class="capability__go">
-                  <ArrowRight :size="16" />
-                </span>
-              </router-link>
-            </ScrollReveal>
-          </div>
-        </div>
-      </section>
-
-      <!-- ===== 伴侣 ===== -->
-      <section class="section">
-        <div class="section-inner">
-          <ScrollReveal>
-            <div class="section-head">
-              <div>
-                <p class="section-kicker">今天想和谁聊</p>
-                <h2 class="section-title">四位预置伴侣</h2>
-              </div>
-              <button type="button" class="btn-ghost btn-sm" @click="router.push('/square')">
-                查看全部
-                <ArrowRight :size="15" />
-              </button>
-            </div>
-          </ScrollReveal>
-
-          <MotionStagger :count="presets.length">
-            <div class="preset-grid">
-              <article
-                v-for="(item, index) in presets"
-                :key="item.name"
-                class="preset-card stagger-item"
-                :tabindex="0"
-                @click="router.push('/square')"
-                @keydown.enter="router.push('/square')"
-              >
-                <div class="preset-top">
-                  <span class="preset-cat">
-                    <component :is="item.icon" :size="14" />
-                    {{ item.category }}
-                  </span>
-                  <button
-                    type="button"
-                    class="preset-fav"
-                    :class="{ 'is-on': item.favorite }"
-                    :aria-label="item.favorite ? '取消收藏' : '加入收藏'"
-                    @click.stop
-                  >
-                    <Heart :size="17" :fill="item.favorite ? 'currentColor' : 'none'" />
-                  </button>
-                </div>
-
-                <div class="preset-visual" :class="`tone-${index % 6}`">
-                  <span class="preset-avatar">{{ item.badge }}</span>
-                </div>
-
-                <p class="preset-persona">{{ item.personality }}</p>
-                <h3 class="preset-name">{{ item.name }}</h3>
-                <p class="preset-desc">{{ item.description }}</p>
-
-                <div class="preset-tags">
-                  <span v-for="tag in item.tags" :key="tag" class="tag">{{ tag }}</span>
-                </div>
-
-                <div class="preset-foot">
-                  <span class="preset-intimacy">
-                    <Handshake :size="14" />
-                    默契 {{ item.intimacy }}%
-                  </span>
-                  <span class="preset-start">
-                    开始聊天
-                    <ArrowRight :size="14" />
-                  </span>
-                </div>
-              </article>
-            </div>
-          </MotionStagger>
-        </div>
-      </section>
-
-      <!-- ===== 三步 ===== -->
-      <section class="section">
-        <div class="section-inner">
-          <ScrollReveal>
-            <div class="section-head">
-              <div>
-                <p class="section-kicker">怎么开始</p>
-                <h2 class="section-title">三步，十分钟内进入状态</h2>
-              </div>
-            </div>
-          </ScrollReveal>
-
-          <div class="steps">
-            <ScrollReveal
-              v-for="(step, index) in steps"
-              :key="step.title"
-              :delay="index * 70"
-            >
-              <div class="step">
-                <span class="step__num">{{ index + 1 }}</span>
-                <h3>{{ step.title }}</h3>
-                <p>{{ step.desc }}</p>
-              </div>
-            </ScrollReveal>
-          </div>
-        </div>
-      </section>
-
-      <!-- ===== CTA ===== -->
-      <section class="section section--last">
-        <div class="section-inner">
-          <ScrollReveal>
-            <div class="cta">
-              <div>
-                <h2>先聊一句，不收钱</h2>
-                <p>预置伴侣全部免费，创建自己的伴侣也不需要额外步骤。</p>
-              </div>
-              <div class="cta-actions">
-                <button type="button" class="btn-primary" @click="router.push('/square')">
-                  进入伴侣广场
-                  <ArrowRight :size="17" />
-                </button>
-                <button type="button" class="btn-bone" @click="router.push('/create')">
-                  先创建
-                </button>
-              </div>
-            </div>
-          </ScrollReveal>
-        </div>
-      </section>
-
-      <footer class="footer">
-        <div class="footer-inner">
-          <button type="button" class="footer-brand" @click="router.push('/')">
-            <span class="brand-mark">
-              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path
-                  d="M20.8 5.6a5.4 5.4 0 0 0-7.6 0L12 6.8l-1.2-1.2a5.4 5.4 0 1 0-7.6 7.6L12 21l8.8-7.8a5.4 5.4 0 0 0 0-7.6Z"
-                />
-              </svg>
-            </span>
-            AI 伴侣
-          </button>
-
-          <div class="footer-links">
-            <router-link to="/square">伴侣广场</router-link>
-            <router-link to="/create">创建伴侣</router-link>
-            <router-link to="/history">聊天记录</router-link>
-            <router-link to="/profile">我的空间</router-link>
-          </div>
-
-          <p class="footer-note">对话内容仅你可见</p>
-        </div>
-      </footer>
-    </div>
-  </MotionPage>
+    </section>
+  </AppShell>
 </template>
 
 <script setup lang="ts">
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import {
-  ArrowRight,
-  BookOpen,
-  Brain,
-  Check,
-  Coffee,
-  Handshake,
-  Heart,
-  Laugh,
-  Send,
-  Sparkles,
-} from 'lucide-vue-next'
-import Navbar from '@/components/Navbar.vue'
-import MotionPage from '@/components/ui/MotionPage.vue'
-import MotionStagger from '@/components/ui/MotionStagger.vue'
-import ScrollReveal from '@/components/ui/ScrollReveal.vue'
-import AnimatedNumber from '@/components/ui/AnimatedNumber.vue'
-import ProgressRing from '@/components/ui/ProgressRing.vue'
-import TypewriterText from '@/components/ui/TypewriterText.vue'
+import { ArrowRight } from 'lucide-vue-next'
+import AppShell from '@/components/shell/AppShell.vue'
+import SectionHead from '@/components/base/SectionHead.vue'
+import BaseButton from '@/components/base/BaseButton.vue'
 import AvatarImage from '@/components/ui/AvatarImage.vue'
+import SkeletonBlock from '@/components/ui/SkeletonBlock.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import { resolveCompanionAvatar } from '@/lib/companionAvatar'
+import { useCompanionStore } from '@/stores/companion'
+import { useMemoryStore } from '@/stores/memory'
+import type { Companion } from '@/types'
+import { mockReplyForCompanion, isMockEnabled } from '@/mocks'
 
 const router = useRouter()
+const companionStore = useCompanionStore()
+const memoryStore = useMemoryStore()
 
-/** 四项能力：对齐后端「记忆 / 情绪 / 随笔 / 自定义人设」的真实功能 */
-const capabilities = [
-  {
-    title: '长期记忆',
-    sub: '记住了就不会忘',
-    detail: '偏好、习惯、重要的日子、聊过的里程碑，按四类归档，随时可以增删改。',
-    to: '/memory',
+const mockEnabled = isMockEnabled()
+
+/* ---------- 数据 ---------- */
+companionStore.loadCompanions().catch(() => {})
+if (mockEnabled) memoryStore.loadMemories().catch(() => {})
+
+/** 记忆数仅在 mock 或已真实加载到数据时展示，避免假数字 */
+const showMemCount = computed(() => mockEnabled || memoryStore.totalCount > 0)
+
+/** 首屏伴侣卡：优先 4 位预置，不足则用自定义补齐，最多 4 张 */
+const presetCards = computed<Companion[]>(() => {
+  const all = companionStore.allCompanions
+  const presets = all.filter(c => c.isPreset)
+  const customs = all.filter(c => !c.isPreset)
+  return [...presets, ...customs].slice(0, 4)
+})
+
+/* ---------- 试聊窗 ---------- */
+const PREVIEW_ORDER = ['preset-1', 'preset-2', 'custom-night']
+const previewTabs = computed<Companion[]>(() => {
+  const picked = PREVIEW_ORDER.map(id => companionStore.allCompanions.find(c => c.id === id)).filter(Boolean)
+  return (picked.length ? picked : companionStore.allCompanions.slice(0, 3)) as Companion[]
+})
+
+const activePreviewId = ref('')
+const activeCompanion = computed(() =>
+  previewTabs.value.find(c => c.id === activePreviewId.value) ?? previewTabs.value[0],
+)
+
+watch(
+  previewTabs,
+  tabs => {
+    if (tabs.length && !tabs.some(c => c.id === activePreviewId.value)) activePreviewId.value = tabs[0].id
   },
-  {
-    title: '情绪感知',
-    sub: '先读懂，再回应',
-    detail: '每天记一笔心情和强度，日历上就有一条自己的情绪轨迹，伴侣的回复也会跟着调整。',
-    to: '/calendar',
+  { immediate: true },
+)
+
+type PreviewMsg = { from: 'me' | 'them'; text: string }
+const previewMessagesByCid = ref<Record<string, PreviewMsg[]>>({})
+const previewMessages = computed(() => previewMessagesByCid.value[activeCompanion.value?.id ?? ''] ?? [])
+const previewReplying = ref(false)
+const previewDraft = ref('')
+const bubblesEl = ref<HTMLElement | null>(null)
+
+const GREETINGS: Record<string, string> = {
+  'preset-1': '今天面试怎么样？早上你说有点紧张，我一直记着这件事。',
+  'preset-2': '刚看了你昨天提的那本书，有个想法想跟你对一下。',
+  'custom-night': '这个点还没睡。今天过得怎么样，想从哪儿说起？',
+}
+
+const switchPreview = (id: string) => {
+  activePreviewId.value = id
+}
+
+watch(
+  activeCompanion,
+  c => {
+    if (!c) return
+    const cid = c.id
+    if (!previewMessagesByCid.value[cid]) {
+      previewMessagesByCid.value = {
+        ...previewMessagesByCid.value,
+        [cid]: [{ from: 'them', text: GREETINGS[cid] ?? '我在呢，今天想聊点什么？' }],
+      }
+    }
   },
-  {
-    title: '随笔与故事',
-    sub: '好东西留得下来',
-    detail: '睡前故事、晨间问候、随手写下的句子，标上标签存在自己的笔记里，不随对话消失。',
-    to: '/notes',
-  },
-  {
-    title: '自定义人设',
-    sub: '性格由你定',
-    detail: '名字、头像、性格、说话方式、背景设定，还能挂一份知识库，让 TA 真的懂你的领域。',
-    to: '/create',
-  },
+  { immediate: true },
+)
+
+const scrollBubbles = () => {
+  nextTick(() => {
+    const el = bubblesEl.value
+    if (el) el.scrollTop = el.scrollHeight
+  })
+}
+
+const sendPreview = () => {
+  const comp = activeCompanion.value
+  const text = previewDraft.value.trim()
+  if (!comp || !text || previewReplying.value) return
+  const cid = comp.id
+  previewMessagesByCid.value = {
+    ...previewMessagesByCid.value,
+    [cid]: [...(previewMessagesByCid.value[cid] ?? []), { from: 'me', text }],
+  }
+  previewDraft.value = ''
+  previewReplying.value = true
+  scrollBubbles()
+
+  const reply = mockEnabled ? mockReplyForCompanion(cid) : `${comp.name}收到：「${text}」。去完整对话里继续聊吧。`
+  window.setTimeout(() => {
+    previewMessagesByCid.value = {
+      ...previewMessagesByCid.value,
+      [cid]: [...(previewMessagesByCid.value[cid] ?? []), { from: 'them', text: reply }],
+    }
+    previewReplying.value = false
+    scrollBubbles()
+  }, 460)
+}
+
+const startChat = () => {
+  const c = activeCompanion.value
+  router.push(c ? `/chat/${c.id}` : '/square')
+}
+
+/* ---------- 静态内容 ---------- */
+const coverPalette: ReadonlyArray<readonly [string, string]> = [
+  ['#e8b39c', '#c07a63'],
+  ['#9fb6cd', '#5f768f'],
+  ['#e9c88e', '#bd9555'],
+  ['#a9a6d6', '#6663a0'],
+  ['#8e9fb0', '#4b5b6b'],
 ]
+const coverStyle = (c: Companion) => {
+  const idx = Math.abs([...c.id].reduce((a, ch) => a + ch.charCodeAt(0), 0)) % coverPalette.length
+  const pair: readonly [string, string] = coverPalette[idx]
+  return { '--c1': pair[0], '--c2': pair[1] }
+}
 
-/** 四位预置伴侣：与后端 schema.sql 的 preset-1~4 一致 */
-const presets = [
-  {
-    name: '小暖',
-    badge: '暖',
-    category: '日常聊天',
-    icon: Coffee,
-    personality: '温柔体贴',
-    description: '温柔体贴的聊天伙伴，总是能耐心倾听你的心声。',
-    tags: ['温柔', '倾听', '陪伴'],
-    intimacy: 82,
-    favorite: true,
-  },
-  {
-    name: '小智',
-    badge: '智',
-    category: '知识问答',
-    icon: BookOpen,
-    personality: '聪明机智',
-    description: '博学多才的知识助手，帮你解答各种问题。',
-    tags: ['聪明', '知识', '学习'],
-    intimacy: 46,
-    favorite: false,
-  },
-  {
-    name: '小甜',
-    badge: '甜',
-    category: '情感陪伴',
-    icon: Heart,
-    personality: '甜蜜可爱',
-    description: '甜蜜可爱的情感伙伴，让你每天都有好心情。',
-    tags: ['可爱', '活泼', '甜蜜'],
-    intimacy: 71,
-    favorite: false,
-  },
-  {
-    name: '小酷',
-    badge: '酷',
-    category: '趣味探索',
-    icon: Laugh,
-    personality: '酷炫个性',
-    description: '酷炫个性的伙伴，陪你一起探索有趣的事物。',
-    tags: ['酷炫', '有趣', '探索'],
-    intimacy: 33,
-    favorite: false,
-  },
+const capabilities = [
+  { title: '长期记忆', sub: '记住了就不会忘', detail: '偏好、习惯、重要的日子、聊过的里程碑，跨四类归档，随时可以增删改。', to: '/memory', go: '去管理' },
+  { title: '情绪感知', sub: '会读懂，也会回应', detail: '每天记一笔心情和强度，日历上就有一条自己的情绪轨迹，伴侣的回复也会跟着调整。', to: '/calendar', go: '看日历' },
+  { title: '随笔与故事', sub: '对话里留得下来的', detail: '睡前故事、晨间随笔、随手写下的句子，标上标签就变成自己的笔记，不错过时间。', to: '/notes', go: '读随笔' },
+  { title: '自定义人设', sub: '性格由你定', detail: '名字、头像、性格、说话方式、背景设定，还能挂一份知识库，让它真的懂你的领域。', to: '/create', go: '去创建' },
 ]
 
 const steps = [
-  {
-    title: '挑一个，或者自己造一个',
-    desc: '先在广场里挑个顺眼的，也可以直接进创建页，从名字和性格开始写。',
-  },
-  {
-    title: '聊几句，让它认识你',
-    desc: '第一次对话不用刻意。说今天发生了什么，它会自己记住值得记的部分。',
-  },
-  {
-    title: '回头看看积累了什么',
-    desc: '记忆、情绪日历、随笔笔记三处会慢慢长起来，变成你的个人档案。',
-  },
+  { title: '挑一个，或者自己造一个', desc: '先在广场里挑个顺眼的，也可以直接去创建页，从名字和性格开始写。' },
+  { title: '聊几句，让它认识你', desc: '第一次对话不用刻意。今天发生了什么、你随口提过的事，它自己会记住值得记的部分。' },
+  { title: '回头看看积累了什么', desc: '记忆、情绪日历、随笔笔记这三处会慢慢长起来，变成只属于你的个人档案。' },
 ]
 </script>
 
 <style scoped>
-.home {
-  min-height: 100vh;
-}
-
 /* ---------- Hero ---------- */
 .hero {
   position: relative;
   overflow: hidden;
-  border-bottom: 1px solid var(--line);
+  padding: var(--sp-16) 0 var(--sp-12);
 }
 
 .hero::before {
   content: '';
   position: absolute;
-  top: -160px;
-  right: -120px;
-  width: 620px;
-  height: 620px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 139, 114, 0.16), transparent 68%);
+  left: -8%;
+  top: -30%;
+  width: 760px;
+  height: 760px;
+  background: radial-gradient(circle, rgba(255, 139, 114, 0.17), rgba(255, 139, 114, 0) 66%);
   pointer-events: none;
 }
 
-.hero-inner {
+.hero__in {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
-  gap: var(--sp-14);
+  grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
+  gap: var(--sp-12);
   align-items: center;
-  width: min(var(--container), calc(100% - var(--gutter) * 2));
-  margin: 0 auto;
-  padding: var(--sp-16) 0 var(--sp-14);
 }
 
-.hero-copy {
-  min-width: 0;
-}
-
-.hero-title {
-  max-width: 11em;
+.hero h1 {
   margin: 0;
-  color: var(--text-strong);
-  font-size: clamp(38px, 5.4vw, var(--fs-68));
-  font-weight: 760;
-  line-height: var(--lh-tight);
 }
 
-.hero-title em {
-  font-style: normal;
-  color: var(--primary);
-  white-space: nowrap;
+.hero h1 .line {
+  display: block;
 }
 
-.hero-lead {
-  max-width: 610px;
-  margin: var(--sp-5) 0 0;
-  color: var(--muted);
-  font-size: var(--fs-16);
-  line-height: var(--lh-body);
-}
-
-.hero-actions {
+.hero__actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-3);
-  margin-top: var(--sp-7);
+  margin-top: var(--sp-8);
 }
 
-.hero-notes {
+.trust {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-2) var(--sp-5);
-  margin: var(--sp-7) 0 0;
-  padding: var(--sp-5) 0 0;
-  border-top: 1px solid var(--line);
+  gap: var(--sp-2) var(--sp-6);
+  margin: var(--sp-6) 0 0;
+  padding: 0;
+  font-size: var(--fs-xs);
+  color: var(--muted-dim);
   list-style: none;
-  color: var(--muted);
-  font-size: var(--fs-13);
 }
 
-.hero-notes li {
+.trust li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.trust li::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* ---------- 试聊窗 ---------- */
+.preview {
+  position: relative;
+  min-width: 0;
+  padding: var(--sp-5);
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
+}
+
+.preview__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: var(--sp-3);
+}
+
+.preview__tab {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-}
-
-.hero-notes svg {
-  color: var(--accent);
-}
-
-/* ---------- 预览卡 ---------- */
-.hero-preview {
-  min-width: 0;
-}
-
-.preview-card {
-  padding: var(--sp-5);
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: var(--r-pill);
   border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--bg-soft);
-  box-shadow: var(--shadow-lift);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  background: var(--bg);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  transition: all var(--dur) var(--ease);
 }
 
-.preview-head {
+.preview__tab[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--on-ink);
+  border-color: var(--ink);
+}
+
+.preview__head {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
@@ -514,724 +493,595 @@ const steps = [
   border-bottom: 1px solid var(--line-soft);
 }
 
-.preview-peer {
+.preview__who {
   min-width: 0;
 }
 
-.preview-name {
-  margin: 0;
+.preview__name {
+  font-family: var(--serif);
+  font-size: var(--fs-lg);
+  font-weight: 600;
   color: var(--text-strong);
-  font-size: var(--fs-14);
-  font-weight: 700;
   line-height: 1.3;
 }
 
-.preview-status {
-  margin: 0;
-  color: var(--muted-faint);
-  font-size: var(--fs-12);
-}
-
-.preview-intimacy {
+.preview__status {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
-  margin-left: auto;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--muted-dim);
 }
 
-.preview-intimacy span {
-  color: var(--muted-faint);
-  font-size: var(--fs-12);
+.dot-live {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.preview__sync {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  color: var(--primary);
+  padding: 4px 10px;
+  border: 1px solid var(--primary-line);
+  border-radius: var(--r-pill);
+  background: var(--primary-soft);
   white-space: nowrap;
 }
 
-.preview-bubbles {
+.bubbles {
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
-  padding: var(--sp-5) 0;
+  padding: var(--sp-4) 0;
+  height: 224px;
+  overflow-y: auto;
 }
 
 .bubble {
   max-width: 88%;
-  padding: 10px 14px;
-  border-radius: var(--radius);
-  font-size: var(--fs-13);
-  line-height: 1.7;
+  padding: 10px var(--sp-4);
+  font-size: var(--fs-sm);
+  line-height: 1.65;
+  border-radius: var(--r-md);
 }
 
-.bubble--ai {
+.bubble--them {
   align-self: flex-start;
-  border: 1px solid var(--line-soft);
+  background: var(--bg-hover);
+  border-bottom-left-radius: var(--r-sm);
   color: var(--text);
-  background: var(--bg-raise);
 }
 
 .bubble--me {
   align-self: flex-end;
-  color: var(--text-strong);
-  background: #2c3f3a;
+  background: var(--primary);
+  color: var(--on-primary);
+  border-bottom-right-radius: var(--r-sm);
 }
 
-.preview-input {
+.bubble--typing {
+  opacity: 0.7;
+}
+
+.composer {
   display: flex;
   align-items: center;
-  height: 46px;
-  padding: 0 6px 0 14px;
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  border-radius: var(--radius-card);
-  background: var(--bg);
-  color: var(--muted-faint);
-  font-size: var(--fs-13);
+  gap: var(--sp-2);
+  padding: 6px 6px 6px var(--sp-4);
+  background: var(--bg-sunk);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-md);
 }
 
-.preview-send {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  margin-left: auto;
-  place-items: center;
-  border-radius: var(--radius-sm);
-  color: var(--on-primary);
+.composer input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--text-strong);
+}
+
+.composer input::placeholder {
+  color: var(--muted-dim);
+}
+
+.composer input:focus {
+  outline: none;
+}
+
+.composer__send {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--ink);
+  color: var(--on-ink);
+  flex: 0 0 auto;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease);
+}
+
+.composer__send:hover {
   background: var(--primary);
 }
 
-.preview-badge {
-  display: inline-flex;
+.composer__send:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.preview__foot {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: var(--sp-2);
   margin-top: var(--sp-3);
-  padding: 9px 13px;
-  border: 1px solid rgba(101, 216, 197, 0.24);
-  border-radius: var(--radius);
-  background: var(--accent-soft);
+  font-size: var(--fs-xs);
+  color: var(--muted-dim);
+}
+
+.preview__foot b {
+  font-weight: 600;
   color: var(--accent);
-  font-size: var(--fs-12);
+}
+
+.preview__enter {
+  color: var(--primary);
+  font-weight: 500;
 }
 
 /* ---------- 数字条 ---------- */
-.stats-wrap {
-  width: min(var(--container), calc(100% - var(--gutter) * 2));
-  margin: 0 auto;
-}
-
 .stats {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
 }
 
 .stat {
-  padding: var(--sp-7) var(--sp-5) var(--sp-7) 0;
-  border-right: 1px solid var(--line);
+  padding: var(--sp-6) var(--sp-6) var(--sp-6) 0;
 }
 
-.stat:last-child {
-  border-right: 0;
+.stat + .stat {
+  padding-left: var(--sp-6);
+  border-left: 1px solid var(--line);
 }
 
-.stat b {
+.stat__num {
   display: flex;
   align-items: baseline;
-  gap: 2px;
+  gap: 6px;
+  font-family: var(--serif);
+  font-size: var(--fs-xl);
+  font-weight: 600;
   color: var(--text-strong);
-  font-size: var(--fs-28);
-  font-weight: 760;
   line-height: 1.1;
 }
 
-.stat b i {
-  font-style: normal;
-  margin-left: 3px;
-  color: var(--accent);
-  font-size: var(--fs-14);
-  font-weight: 700;
+.stat__num span {
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  color: var(--muted-dim);
 }
 
-.stat span {
-  display: block;
-  margin-top: 6px;
-  color: var(--muted-faint);
-  font-size: var(--fs-13);
+.stat__label {
+  margin-top: var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--text);
 }
 
-/* ---------- 区块 ---------- */
-.section {
-  border-bottom: 1px solid var(--line);
+.stat__note {
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  color: var(--muted-dim);
 }
 
-.section--last {
-  border-bottom: 0;
+.band {
+  padding-top: var(--sp-20);
 }
 
-.section-inner {
-  width: min(var(--container), calc(100% - var(--gutter) * 2));
-  margin: 0 auto;
-  padding: var(--sp-16) 0;
+/* ---------- 四件事 ---------- */
+.caps {
+  margin-top: var(--sp-2);
 }
 
-.section-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--sp-10);
-  margin-bottom: var(--sp-8);
-}
-
-.section-kicker {
-  margin: 0 0 7px;
-  color: var(--primary-hover);
-  font-size: var(--fs-12);
-  font-weight: 720;
-}
-
-.section-title {
-  margin: 0;
-  color: var(--text-strong);
-  font-size: var(--fs-28);
-  font-weight: 720;
-  line-height: var(--lh-snug);
-}
-
-.section-desc {
-  max-width: 26em;
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--fs-14);
-  line-height: var(--lh-body);
-}
-
-/* ---------- 能力行 ---------- */
-.capabilities {
-  border-top: 1px solid var(--line);
-}
-
-.capability {
+.cap {
   display: grid;
-  grid-template-columns: 48px minmax(0, 220px) minmax(0, 1fr) 40px;
+  grid-template-columns: 56px minmax(0, 14em) minmax(0, 1fr) auto;
+  gap: var(--sp-6);
   align-items: center;
-  gap: var(--sp-5);
-  padding: var(--sp-5) var(--sp-3);
-  border-bottom: 1px solid var(--line);
+  padding: var(--sp-6) var(--sp-3);
+  border-bottom: 1px solid var(--line-soft);
+  border-radius: var(--r-sm);
+  color: inherit;
+  text-decoration: none;
   transition: background var(--dur) var(--ease);
 }
 
-.capability:hover {
-  background: rgba(255, 255, 255, 0.03);
+.cap:hover {
+  background: rgba(255, 255, 255, 0.8);
 }
 
-.capability__idx {
-  color: var(--muted-faint);
-  font-family: var(--font-mono);
-  font-size: var(--fs-13);
-}
-
-.capability__title {
-  min-width: 0;
-}
-
-.capability__title h3 {
-  margin: 0;
-  color: var(--text-strong);
-  font-size: var(--fs-19);
-  font-weight: 700;
-}
-
-.capability__title p {
-  margin: 3px 0 0;
-  color: var(--primary-hover);
-  font-size: var(--fs-12);
-}
-
-.capability__detail {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--fs-14);
-  line-height: 1.75;
-}
-
-.capability__go {
-  display: grid;
-  width: 36px;
-  height: 36px;
-  place-items: center;
-  border-radius: 50%;
-  color: var(--muted-faint);
-  background: rgba(255, 255, 255, 0.04);
-  transition:
-    color var(--dur) var(--ease),
-    background var(--dur) var(--ease),
-    transform var(--dur) var(--ease);
-}
-
-.capability:hover .capability__go {
-  color: #1b1e1b;
-  background: var(--bone);
-  transform: translateX(2px);
-}
-
-/* ---------- 伴侣卡 ---------- */
-.preset-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--sp-4);
-}
-
-.preset-card {
-  display: flex;
-  flex-direction: column;
-  padding: var(--sp-4);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--bg-soft);
-  cursor: pointer;
-  transition:
-    transform var(--dur-slow) var(--ease),
-    border-color var(--dur-slow) var(--ease),
-    background var(--dur-slow) var(--ease);
-}
-
-.preset-card:hover {
-  transform: translateY(-4px);
-  border-color: rgba(101, 216, 197, 0.36);
-  background: var(--bg-raise);
-}
-
-.preset-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
-  margin-bottom: var(--sp-4);
-}
-
-.preset-cat {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted-dim);
-  font-size: var(--fs-12);
-}
-
-.preset-cat svg {
-  color: var(--accent);
-}
-
-.preset-fav {
-  display: grid;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  color: var(--muted-faint);
-  background: transparent;
-  cursor: pointer;
-  transition:
-    color var(--dur) var(--ease),
-    background var(--dur) var(--ease);
-}
-
-.preset-fav:hover {
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.preset-fav.is-on {
+.cap__idx {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
   color: var(--primary);
+  letter-spacing: 0.08em;
 }
 
-.preset-visual {
-  display: grid;
-  height: 124px;
-  margin-bottom: var(--sp-4);
-  place-items: center;
-  overflow: hidden;
-  border-radius: var(--radius-sm);
-}
-
-.preset-avatar {
-  display: grid;
-  width: 78px;
-  height: 78px;
-  place-items: center;
-  border: 4px solid rgba(255, 255, 255, 0.16);
-  border-radius: 50%;
+.cap__title {
+  font-size: var(--fs-lg);
+  font-weight: 600;
   color: var(--text-strong);
-  font-size: var(--fs-28);
-  font-weight: 700;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
-  transition: transform var(--dur-slow) var(--ease);
+  line-height: 1.4;
 }
 
-.preset-card:hover .preset-avatar {
-  transform: scale(1.06);
-}
-
-.preset-persona {
-  margin: 0 0 4px;
-  color: var(--accent);
-  font-size: var(--fs-12);
-  font-weight: 700;
-}
-
-.preset-name {
-  margin: 0;
-  color: var(--text-strong);
-  font-size: var(--fs-19);
-  font-weight: 720;
-}
-
-.preset-desc {
-  display: -webkit-box;
-  min-height: 44px;
-  overflow: hidden;
-  margin: 7px 0 0;
+.cap__sub {
+  font-size: var(--fs-xs);
   color: var(--muted-dim);
-  font-size: var(--fs-13);
-  line-height: 1.7;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  margin-top: 4px;
 }
 
-.preset-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: var(--sp-3);
+.cap__desc {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.75;
+  color: var(--muted);
 }
 
-.preset-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
-  margin-top: auto;
-  padding-top: var(--sp-4);
-  border-top: 1px solid var(--line-soft);
-}
-
-.preset-intimacy {
+.cap__go {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  color: var(--muted-faint);
-  font-size: var(--fs-12);
-}
-
-.preset-start {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--text);
-  font-size: var(--fs-13);
-  font-weight: 650;
+  gap: 4px;
+  font-size: var(--fs-sm);
+  color: var(--muted-dim);
   white-space: nowrap;
 }
 
-.preset-card:hover .preset-start {
-  color: var(--accent);
+.cap:hover .cap__go {
+  color: var(--primary);
+}
+
+/* ---------- 伴侣卡 ---------- */
+.companions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-5);
+  margin-top: var(--sp-8);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-1);
+  overflow: hidden;
+  transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+
+.card:hover {
+  transform: translateY(-3px);
+  border-color: var(--primary-line);
+  box-shadow: var(--shadow-2);
+}
+
+.card--skel {
+  overflow: hidden;
+}
+
+.card--skel:hover {
+  transform: none;
+  border-color: var(--line);
+  box-shadow: var(--shadow-1);
+}
+
+.card__cover {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 172px;
+  border-radius: var(--r-md) var(--r-md) 0 0;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 90% at 50% -10%, var(--c1), transparent 62%),
+    linear-gradient(158deg, var(--c1), var(--c2));
+}
+
+.card__cover::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.22) 0.6px, transparent 0.6px);
+  background-size: 7px 7px;
+  opacity: 0.5;
+  mix-blend-mode: soft-light;
+}
+
+.card__art {
+  position: relative;
+  z-index: 1;
+  width: 100px;
+  height: 100px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55), 0 0 0 9px rgba(255, 255, 255, 0.12), 0 12px 24px rgba(24, 20, 16, 0.2);
+  transition: transform var(--dur) var(--ease);
+}
+
+.card:hover .card__art {
+  transform: translateY(-2px) scale(1.03);
+}
+
+.card__art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.card__tone {
+  position: absolute;
+  top: var(--sp-3);
+  left: var(--sp-3);
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: var(--fs-xs);
+  color: var(--text-strong);
+  background: rgba(250, 247, 242, 0.92);
+  border-radius: var(--r-pill);
+}
+
+.card__tone::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+
+.card__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-5);
+}
+
+.card__who {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+}
+
+.card__name {
+  font-family: var(--serif);
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  color: var(--text-strong);
+  line-height: 1.3;
+}
+
+.card__trait {
+  font-size: var(--fs-xs);
+  color: var(--primary);
+}
+
+.card__desc {
+  margin: 0;
+  min-height: 3.4em;
+  font-size: var(--fs-sm);
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tags li {
+  padding: 3px 9px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  background: var(--bg-hover);
+  border-radius: var(--r-sm);
+}
+
+.card__foot {
+  margin-top: auto;
+  padding-top: var(--sp-2);
+}
+
+.card__match {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: var(--fs-xs);
+  color: var(--muted-dim);
+}
+
+.card__match b {
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.card__cta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 42px;
+  margin-top: var(--sp-3);
+  padding: 0 var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+  color: var(--text);
+  background: var(--bg-soft);
+  text-decoration: none;
+  transition: all var(--dur) var(--ease);
+}
+
+.card:hover .card__cta {
+  border-color: transparent;
+  background: var(--ink);
+  color: var(--on-ink);
 }
 
 /* ---------- 三步 ---------- */
 .steps {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-top: 1px solid var(--line);
-}
-
-.step {
-  padding: var(--sp-6) var(--sp-7) var(--sp-6) 0;
-  border-right: 1px solid var(--line);
-}
-
-.step:last-child {
-  border-right: 0;
-  padding-right: 0;
+  gap: var(--sp-8);
+  margin-top: var(--sp-10);
 }
 
 .step__num {
-  display: inline-grid;
-  width: 28px;
-  height: 28px;
-  margin-bottom: var(--sp-4);
-  place-items: center;
-  border-radius: 50%;
-  color: var(--on-primary);
-  background: var(--primary);
-  font-size: var(--fs-13);
-  font-weight: 700;
+  display: block;
+  font-family: var(--serif);
+  font-size: var(--fs-2xl);
+  line-height: 1.24;
+  color: transparent;
+  -webkit-text-stroke: 1px var(--line-strong);
 }
 
 .step h3 {
-  margin: 0 0 6px;
+  margin: var(--sp-4) 0 var(--sp-2);
+  font-size: var(--fs-lg);
+  font-weight: 600;
   color: var(--text-strong);
-  font-size: var(--fs-16);
-  font-weight: 700;
 }
 
 .step p {
-  max-width: 22em;
   margin: 0;
-  color: var(--muted-dim);
-  font-size: var(--fs-13);
+  font-size: var(--fs-sm);
   line-height: 1.75;
+  color: var(--muted);
 }
 
-/* ---------- CTA ---------- */
-.cta {
+/* ---------- 收尾 ---------- */
+.closer {
+  position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-8);
-  padding: var(--sp-9);
-  border-radius: var(--radius-card);
-  background: var(--bone);
+  gap: var(--sp-6);
+  margin-top: var(--sp-20);
+  padding: var(--sp-10) var(--sp-12);
+  background: var(--bg-tint);
+  border: 1px solid var(--primary-line);
+  border-radius: var(--r-lg);
+  overflow: hidden;
 }
 
-.cta h2 {
+.closer::after {
+  content: '';
+  position: absolute;
+  right: -8%;
+  top: -60%;
+  width: 560px;
+  height: 560px;
+  background: radial-gradient(circle, rgba(255, 139, 114, 0.28), rgba(255, 139, 114, 0) 62%);
+  pointer-events: none;
+}
+
+.closer__text {
+  position: relative;
+  z-index: 1;
+}
+
+.closer__text h2 {
   margin: 0;
-  color: #17120f;
-  font-size: var(--fs-25);
-  font-weight: 760;
-  line-height: var(--lh-snug);
 }
 
-.cta p {
-  margin: 8px 0 0;
-  color: #5b5750;
-  font-size: var(--fs-14);
+.closer__lede {
+  margin-top: 8px;
 }
 
-.cta-actions {
+.closer__actions {
+  position: relative;
+  z-index: 1;
   display: flex;
-  flex-shrink: 0;
+  flex-wrap: wrap;
   gap: var(--sp-3);
+  margin-left: auto;
 }
 
-/* ---------- 页脚 ---------- */
-.footer {
-  border-top: 1px solid var(--line);
-  padding: var(--sp-10) 0 var(--sp-14);
-}
+/* ---------- 响应式：统一 980 / 640 ---------- */
+@media (max-width: 980px) {
+  .hero {
+    padding-top: var(--sp-10);
+  }
 
-.footer-inner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-6);
-  width: min(var(--container), calc(100% - var(--gutter) * 2));
-  margin: 0 auto;
-}
-
-.footer-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0;
-  border: 0;
-  color: var(--text-strong);
-  background: transparent;
-  font-size: var(--fs-16);
-  font-weight: 720;
-  cursor: pointer;
-}
-
-.brand-mark {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  place-items: center;
-  border-radius: 50%;
-  color: #17120f;
-  background: var(--primary);
-}
-
-.brand-mark svg {
-  width: 15px;
-  height: 15px;
-}
-
-.footer-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-6);
-  color: var(--muted-faint);
-  font-size: var(--fs-13);
-}
-
-.footer-links a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 24px;
-}
-
-.footer-links a:hover {
-  color: var(--text);
-}
-
-.footer-note {
-  margin: 0;
-  color: var(--muted-faint);
-  font-size: var(--fs-13);
-}
-
-/* ---------- 按钮（本页专用，样式与 tokens 一致） ---------- */
-.btn-primary,
-.btn-ghost,
-.btn-bone,
-.btn-sm,
-.btn-lg {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  min-height: 44px;
-  padding: 0 20px;
-  border: 0;
-  border-radius: var(--radius);
-  font-size: var(--fs-14);
-  font-weight: 700;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    transform var(--dur) var(--ease),
-    background var(--dur) var(--ease),
-    border-color var(--dur) var(--ease);
-}
-
-.btn-primary {
-  color: var(--on-primary);
-  background: var(--primary);
-  box-shadow: var(--shadow-primary);
-}
-
-.btn-primary:hover {
-  background: var(--primary-hover);
-  transform: translateY(-1px);
-}
-
-.btn-ghost {
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  color: var(--text);
-  background: transparent;
-}
-
-.btn-ghost:hover {
-  border-color: var(--line-strong);
-  background: rgba(255, 255, 255, 0.04);
-}
-
-.btn-bone {
-  color: #1b1e1b;
-  background: var(--bone);
-}
-
-.btn-bone:hover {
-  background: #f2efe7;
-}
-
-.btn-sm {
-  min-height: 34px;
-  padding: 0 14px;
-  font-size: var(--fs-13);
-  font-weight: 650;
-}
-
-.btn-lg {
-  min-height: 50px;
-  padding: 0 26px;
-  font-size: var(--fs-16);
-}
-
-/* ---------- 响应式 ---------- */
-@media (max-width: 1080px) {
-  .hero-inner {
+  .hero__in {
     grid-template-columns: 1fr;
     gap: var(--sp-10);
-  }
-
-  .hero-title {
-    max-width: none;
-  }
-
-  .preset-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .stats {
     grid-template-columns: repeat(2, 1fr);
   }
 
-  .stat:nth-child(2) {
-    border-right: 0;
+  .stat:nth-child(3) {
+    border-left: 0;
+    padding-left: 0;
   }
 
-  .stat:nth-child(1),
-  .stat:nth-child(2) {
-    border-bottom: 1px solid var(--line);
+  .stat:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+
+  .companions {
+    grid-template-columns: repeat(2, 1fr);
   }
 
   .steps {
     grid-template-columns: 1fr;
+    gap: var(--sp-6);
   }
 
-  .step {
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-    padding-right: 0;
+  .cap {
+    grid-template-columns: 40px minmax(0, 1fr);
   }
 
-  .step:last-child {
-    border-bottom: 0;
-  }
-
-  .capability {
-    grid-template-columns: 36px minmax(0, 1fr) 36px;
-  }
-
-  .capability__detail {
-    display: none;
+  .cap__desc,
+  .cap__go {
+    grid-column: 2;
   }
 }
 
-@media (max-width: 760px) {
-  .section-inner {
-    padding: var(--sp-12) 0;
-  }
-
-  .hero-inner {
-    padding: var(--sp-12) 0 var(--sp-10);
-  }
-
-  .section-head {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--sp-4);
-  }
-
-  .preset-grid {
+@media (max-width: 640px) {
+  .companions {
     grid-template-columns: 1fr;
   }
 
-  .cta {
-    flex-direction: column;
-    align-items: flex-start;
-    padding: var(--sp-6);
+  .closer {
+    padding: var(--sp-8) var(--sp-6);
   }
 
-  .cta-actions {
-    width: 100%;
-  }
-
-  .cta-actions > * {
-    flex: 1;
-  }
-
-  .footer-inner {
-    flex-direction: column;
-    align-items: flex-start;
+  .closer__actions {
+    margin-left: 0;
   }
 }
 </style>

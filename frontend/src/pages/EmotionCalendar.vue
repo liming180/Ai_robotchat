@@ -1,269 +1,264 @@
 <template>
-  <div class="calendar">
-    <Navbar />
+  <AppShell footer-note="情绪记录仅你可见">
+    <main class="shell">
+      <PageHead eyebrow="Mood" title="情绪日历" lede="它不会评价你哪天状态不好，只是把那些日子连起来看。">
+        <template #side>
+          <BaseButton variant="ghost" size="sm" @click="openLog">记今天</BaseButton>
+          <BaseButton variant="ink" size="sm" @click="router.push('/square')">聊聊现在</BaseButton>
+        </template>
+      </PageHead>
 
-    <main class="calendar-main">
-      <header class="page-head">
-        <div>
-          <p class="eyebrow">
-            <CalendarHeart :size="15" />
-            EMOTION CALENDAR
-          </p>
-          <h1 class="page-title">情绪日历</h1>
-          <p class="page-lead">
-            每天记一笔，久了就能看见自己的节奏。伴侣的回应也会参考这里的记录。
-          </p>
-        </div>
-        <p class="page-count">{{ year }} 年 {{ month + 1 }} 月</p>
-      </header>
-
-      <div v-if="error" class="alert" role="alert">
-        <AlertCircle :size="15" />
-        {{ error }}
+      <div v-if="error" class="form-error" role="alert">
+        <AlertCircle :size="14" />
+        <span>{{ error }}</span>
       </div>
 
-      <div class="summary">
-        <div class="summary__item">
-          <span>本月记录</span>
-          <strong>
-            <AnimatedNumber :value="emotionStats.total" />
-            <i>天</i>
-          </strong>
-        </div>
-        <div class="summary__item">
-          <span>主导情绪</span>
-          <strong>
-            {{ loading || !emotionStats.total ? '—' : emotionMeta[emotionStats.dominant]?.label }}
-          </strong>
-        </div>
-        <div class="summary__item">
-          <span>情绪种类</span>
-          <strong>
-            <AnimatedNumber :value="recordedKinds" />
-            <i>种</i>
-          </strong>
-        </div>
-      </div>
-
-      <div class="calendar-grid">
-        <div class="calendar-main-col">
-          <div class="cal-card">
-            <div class="cal-card__head">
-              <h2>{{ year }} 年 {{ month + 1 }} 月</h2>
-              <div class="cal-card__nav">
-                <button type="button" aria-label="上个月" disabled>
-                  <ChevronLeft :size="15" />
-                </button>
-                <button type="button" aria-label="下个月" disabled>
-                  <ChevronRight :size="15" />
-                </button>
-              </div>
-            </div>
-
-            <div class="cal">
-              <div class="cal__weekdays">
-                <span v-for="day in weekdays" :key="day">{{ day }}</span>
-              </div>
-
-              <div class="cal__days">
-                <div
-                  v-for="(cell, idx) in calendarDays"
-                  :key="idx"
-                  class="cal__day"
-                  :class="{
-                    'is-blank': !cell.day,
-                    'has-record': cell.hasRecord,
-                    'is-today': cell.day === today,
-                  }"
-                >
-                  <span v-if="cell.day" class="cal__num">{{ cell.day }}</span>
-                  <span
-                    v-if="cell.hasRecord && cell.emotion"
-                    class="cal__mark"
-                    :style="{ background: emotionColor(cell.emotion) }"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div class="cal-legend">
-              <span v-for="(meta, type) in emotionMeta" :key="type">
-                <i :style="{ background: emotionColor(type as EmotionType) }" />
-                {{ meta.label }}
-              </span>
+      <div class="layout">
+        <!-- ===== 月历 ===== -->
+        <section class="cal" aria-label="情绪月历">
+          <div class="cal__head">
+            <h2 class="cal__month">{{ monthLabel }} <small>{{ viewYear }}</small></h2>
+            <div class="cal__nav">
+              <button type="button" class="iconbtn" aria-label="上个月" @click="shiftMonth(-1)"><ChevronLeft :size="15" /></button>
+              <button type="button" class="iconbtn" aria-label="下个月" :disabled="isCurrentMonth" @click="shiftMonth(1)"><ChevronRight :size="15" /></button>
             </div>
           </div>
 
-          <section class="record-card">
-            <h2>记录此刻心情</h2>
+          <div class="cal__legend">
+            <span v-for="m in MOODS" :key="m.key" class="lg" :data-mood="m.key"><i class="lg__dot" />{{ m.label }}</span>
+          </div>
 
-            <div class="record-emotions">
+          <div class="cal__dow">
+            <span v-for="d in weekdays" :key="d">{{ d }}</span>
+          </div>
+
+          <div v-if="loading && emotionHistory.length === 0" class="cal__grid" aria-busy="true">
+            <div v-for="n in 28" :key="n" class="day"><SkeletonBlock :height="12" width="20px" /></div>
+          </div>
+
+          <div v-else class="cal__grid">
+            <div v-for="(cell, i) in calendarDays" :key="i" class="day--wrap">
               <button
-                v-for="(meta, type) in emotionMeta"
-                :key="type"
+                v-if="cell.day"
                 type="button"
-                class="record-emotion"
-                :class="{ 'is-active': draftEmotion === type }"
-                @click="draftEmotion = type as EmotionType"
+                class="day"
+                :class="{ 'day--today': cell.isToday, 'day--sel': selectedDate === cell.date }"
+                :data-mood="cell.emotion"
+                :aria-label="`${cell.date}${cell.emotion ? ' ' + moodLabel(cell.emotion) : ''}`"
+                @click="selectedDate = cell.date"
               >
-                <i :style="{ background: emotionColor(type as EmotionType) }" />
-                {{ meta.label }}
+                <span class="day__n">{{ cell.day }}</span>
+                <span v-if="cell.emotion" class="day__mood">{{ moodLabel(cell.emotion) }} · {{ cell.intensity }}</span>
+                <span v-else class="day__none">—</span>
+                <span v-if="cell.note" class="day__note">{{ cell.note }}</span>
               </button>
+              <div v-else class="day day--out" aria-hidden="true" />
             </div>
+          </div>
+        </section>
 
-            <div class="record-inputs">
-              <input
-                v-model="draftNote"
-                class="input"
-                type="text"
-                placeholder="一句话描述此刻（可选）"
-                maxlength="200"
-                @keydown.enter.prevent="submitMood"
-              />
+        <!-- ===== 右栏 ===== -->
+        <aside>
+          <div class="panel">
+            <h2 class="panel__title">当天详情 <small>{{ selectedLabel }}</small></h2>
+            <template v-if="selectedRecord">
+              <div class="detail__date">
+                <span class="detail__mood" :data-mood="selectedRecord.emotion">{{ moodLabel(selectedRecord.emotion) }}</span>
+                <span>强度 {{ selectedRecord.intensity }}</span>
+              </div>
+              <p class="detail__text">{{ selectedRecord.content || '没有写备注。' }}</p>
+            </template>
+            <p v-else class="detail__empty">这天还没有记录。<button type="button" class="linkbtn" @click="openLog">现在记一笔 →</button></p>
+          </div>
 
-              <label class="record-intensity">
-                强度
-                <input
-                  v-model.number="draftIntensity"
-                  type="range"
-                  min="1"
-                  max="100"
-                  step="1"
-                />
-                <b>{{ draftIntensity }}%</b>
-              </label>
-
-              <button
-                type="button"
-                class="btn btn-primary"
-                :disabled="saving"
-                @click="submitMood"
-              >
-                {{ saving ? '记录中…' : '记录' }}
-              </button>
-            </div>
-
-            <p v-if="saveError" class="record-error" role="alert">{{ saveError }}</p>
-
-            <div class="record-foot">
-              <span class="small">记录之后会同步给伴侣，它下次会主动问起这件事。</span>
-            </div>
-          </section>
-        </div>
-
-        <aside class="calendar-aside">
-          <section class="side-card">
-            <h2>本月分布</h2>
+          <div class="panel">
+            <h2 class="panel__title">本月分布 <small>{{ monthTotal }} 天</small></h2>
             <div class="dist">
-              <div v-for="(meta, type) in emotionMeta" :key="type" class="dist__row">
-                <span>{{ meta.label }}</span>
-                <div class="dist__track">
-                  <i
-                    :style="{
-                      width: `${distPercent(type as EmotionType)}%`,
-                      background: emotionColor(type as EmotionType),
-                    }"
-                  />
-                </div>
-                <b>{{ emotionStats.distribution[type as EmotionType] || 0 }}</b>
+              <div v-for="m in MOODS" :key="m.key" class="dist__row" :data-mood="m.key">
+                <span>{{ m.label }}</span>
+                <div class="dist__track"><div class="dist__fill" :style="{ width: `${monthDist[m.key].pct}%` }" /></div>
+                <span class="dist__n">{{ monthDist[m.key].count }}</span>
               </div>
             </div>
-          </section>
+          </div>
 
-          <section class="side-card">
-            <h2>最近记录</h2>
-
-            <div v-if="recentRecords.length" class="recent">
-              <div v-for="record in recentRecords" :key="record.id" class="recent__item">
-                <span class="recent__date">{{ shortDate(record.timestamp) }}</span>
-                <div class="recent__copy">
-                  <span class="recent__type">
-                    <i :style="{ background: emotionColor(record.emotion) }" />
-                    {{ emotionMeta[record.emotion]?.label }} {{ record.intensity }}%
-                  </span>
-                  <p v-if="record.content" class="recent__note">{{ record.content }}</p>
-                </div>
+          <div class="panel">
+            <h2 class="panel__title">这几天</h2>
+            <div v-if="recentRecords.length" class="tl">
+              <div v-for="r in recentRecords" :key="r.id" class="tl__item" :data-mood="r.emotion">
+                {{ moodLabel(r.emotion) }} · 强度 {{ r.intensity }}{{ r.content ? ` — ${r.content}` : '' }}
+                <span class="tl__time">{{ shortDate(r.timestamp) }}</span>
               </div>
             </div>
-
-            <p v-else class="side-empty">还没有记录，从左边记一笔开始。</p>
-
-            <router-link class="side-link" to="/history">看看那几天的对话 →</router-link>
-          </section>
-
-          <section class="side-card">
-            <h2>怎么用</h2>
-            <p>不需要每天记。真正起伏的那几天记一笔，反而更有用——伴侣能据此调整语气。</p>
-            <p>记录内容只有你自己能看到。</p>
-          </section>
+            <p v-else class="detail__empty">还没有记录。</p>
+          </div>
         </aside>
       </div>
     </main>
-  </div>
+
+    <!-- ===== 记录心情 ===== -->
+    <ModalDialog
+      v-model="showLog"
+      title="记下今天的心情"
+      description="只记给自己看，不会评价好坏。"
+      :width="520"
+      :close-on-backdrop="!saving"
+      :close-on-esc="!saving"
+    >
+      <div class="mood-picks">
+        <button
+          v-for="m in MOODS"
+          :key="m.key"
+          type="button"
+          class="mood-pick"
+          :data-mood="m.key"
+          :aria-pressed="draftEmotion === m.key"
+          @click="draftEmotion = m.key"
+        >
+          {{ m.label }}
+        </button>
+      </div>
+
+      <label class="field">
+        <span>强度 <b>{{ draftIntensity }}</b> / 100</span>
+        <input v-model.number="draftIntensity" type="range" min="0" max="100" step="5" class="field__range" aria-label="情绪强度" />
+      </label>
+
+      <label class="field">
+        <span>一句短标签</span>
+        <input v-model="draftNote" type="text" class="field__input" placeholder="例如：下班后去散了步" />
+      </label>
+
+      <p v-if="saveError" class="form-error" role="alert">{{ saveError }}</p>
+
+      <template #footer>
+        <BaseButton variant="ghost" :disabled="saving" @click="showLog = false">取消</BaseButton>
+        <BaseButton variant="ink" :disabled="saving" @click="submitMood">{{ saving ? '保存中…' : '保存心情' }}</BaseButton>
+      </template>
+    </ModalDialog>
+  </AppShell>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { AlertCircle, CalendarHeart, ChevronLeft, ChevronRight } from 'lucide-vue-next'
-import Navbar from '@/components/Navbar.vue'
-import AnimatedNumber from '@/components/ui/AnimatedNumber.vue'
+import { useRouter } from 'vue-router'
+import { AlertCircle, ChevronLeft, ChevronRight } from 'lucide-vue-next'
+import AppShell from '@/components/shell/AppShell.vue'
+import PageHead from '@/components/shell/PageHead.vue'
+import BaseButton from '@/components/base/BaseButton.vue'
+import SkeletonBlock from '@/components/ui/SkeletonBlock.vue'
+import ModalDialog from '@/components/ui/ModalDialog.vue'
 import { useToast } from '@/composables/useToast'
 import { useEmotionAnalysis } from '@/composables/useEmotionAnalysis'
 import type { EmotionType } from '@/types'
 
-const {
-  emotionHistory,
-  emotionMeta,
-  getEmotionCalendarData,
-  getEmotionStats,
-  load,
-  recordEmotion,
-  error,
-} = useEmotionAnalysis()
-
+const router = useRouter()
 const toast = useToast()
+const { emotionHistory, getEmotionCalendarData, getEmotionStats, load, recordEmotion, error } = useEmotionAnalysis()
+
+/** 后端 5 类情绪 → 原型色调；data-mood 走语义 CSS 变量 */
+const MOODS: { key: EmotionType; label: string }[] = [
+  { key: 'happy', label: '轻快' },
+  { key: 'neutral', label: '平静' },
+  { key: 'angry', label: '烦躁' },
+  { key: 'anxious', label: '疲惫' },
+  { key: 'sad', label: '低落' },
+]
+const moodLabel = (e: EmotionType) => MOODS.find(m => m.key === e)?.label ?? e
+
 const loading = ref(true)
-
-const emotionStats = computed(() => getEmotionStats())
-const recordedKinds = computed(
-  () => Object.values(emotionStats.value.distribution).filter((count) => count > 0).length,
-)
-
-const EMOTION_COLORS: Record<EmotionType, string> = {
-  happy: '#c9a227',
-  sad: '#5b7fb3',
-  angry: '#b0564e',
-  anxious: '#8a6fa8',
-  neutral: '#a1a1a8',
-}
-
-const emotionColor = (type: EmotionType) => EMOTION_COLORS[type] || EMOTION_COLORS.neutral
-
 const now = new Date()
-const year = now.getFullYear()
-const month = now.getMonth()
-const today = now.getDate()
+const viewYear = ref(now.getFullYear())
+const viewMonth = ref(now.getMonth())
+const selectedDate = ref(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`)
+
+const MONTH_NAMES = ['一月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '十一月', '十二月']
+const monthLabel = computed(() => MONTH_NAMES[viewMonth.value])
+const isCurrentMonth = computed(() => viewYear.value === now.getFullYear() && viewMonth.value === now.getMonth())
+
+const shiftMonth = (delta: number) => {
+  const d = new Date(viewYear.value, viewMonth.value + delta, 1)
+  viewYear.value = d.getFullYear()
+  viewMonth.value = d.getMonth()
+  selectedDate.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`
+}
 
 const weekdays = ['一', '二', '三', '四', '五', '六', '日']
+const dateKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
-const recentRecords = computed(() =>
-  [...emotionHistory.value]
-    .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-    .slice(0, 5),
-)
+/** 按日期索引记录；列表按操作倒序（新记录 unshift 置顶），同一天以最新操作为准 */
+const recordByDate = computed(() => {
+  const map = new Map<string, (typeof emotionHistory.value)[number]>()
+  for (const r of emotionHistory.value) {
+    const k = dateKey(new Date(r.timestamp))
+    if (!map.has(k)) map.set(k, r)
+  }
+  return map
+})
 
-const distPercent = (type: EmotionType) => {
-  const values = Object.values(emotionStats.value.distribution) as number[]
-  const max = Math.max(...values, 1)
-  const current = emotionStats.value.distribution[type] || 0
-  return Math.round((current / max) * 100)
+const calendarDays = computed(() => {
+  const y = viewYear.value
+  const m = viewMonth.value
+  const firstDay = new Date(y, m, 1)
+  const daysInMonth = new Date(y, m + 1, 0).getDate()
+  const startOffset = (firstDay.getDay() + 6) % 7
+  const calData = getEmotionCalendarData(y, m)
+  type Cell = { day: number; date: string; emotion?: EmotionType; intensity?: number; note?: string; isToday: boolean }
+  const cells: Cell[] = []
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const date = `${y}-${String(m + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+    const rec = recordByDate.value.get(date)
+    // 格子情绪优先取当天最新一条记录，与右栏「当天详情」保持一致
+    const emotion = rec?.emotion ?? (calData[date] as EmotionType | undefined)
+    cells.push({ day, date, emotion, intensity: rec?.intensity, note: rec?.content?.slice(0, 10), isToday: date === selectedDate.value && day === now.getDate() && isCurrentMonth.value })
+  }
+  const pad: Cell = { day: 0, date: '', isToday: false }
+  const leading = Array.from({ length: startOffset }, () => pad)
+  const trailing = Array.from({ length: (7 - ((startOffset + daysInMonth) % 7)) % 7 }, () => pad)
+  return [...leading, ...cells, ...trailing]
+})
+
+const selectedRecord = computed(() => recordByDate.value.get(selectedDate.value))
+const selectedLabel = computed(() => {
+  const [y, m, d] = selectedDate.value.split('-')
+  return `${Number(m)} 月 ${Number(d)} 日`
+})
+
+const monthDist = computed(() => {
+  const counts = Object.fromEntries(MOODS.map(m => [m.key, 0])) as Record<EmotionType, number>
+  let total = 0
+  const calData = getEmotionCalendarData(viewYear.value, viewMonth.value)
+  for (const v of Object.values(calData)) {
+    if (v && counts[v as EmotionType] !== undefined) {
+      counts[v as EmotionType] += 1
+      total += 1
+    }
+  }
+  const max = Math.max(1, ...Object.values(counts))
+  const pct = Object.fromEntries(MOODS.map(m => [m.key, { count: counts[m.key], pct: Math.round((counts[m.key] / max) * 100) }])) as Record<EmotionType, { count: number; pct: number }>
+  return { ...pct, _total: total }
+})
+const monthTotal = computed(() => (monthDist.value as unknown as { _total: number })._total)
+
+const recentRecords = computed(() => [...emotionHistory.value].sort((a, b) => +new Date(b.timestamp) - +new Date(a.timestamp)).slice(0, 6))
+
+const shortDate = (date: Date) => {
+  const d = new Date(date)
+  return `${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-const draftEmotion = ref<EmotionType>('happy')
+/* ---------- 记录 ---------- */
+const showLog = ref(false)
+const draftEmotion = ref<EmotionType>('neutral')
 const draftIntensity = ref(60)
 const draftNote = ref('')
 const saving = ref(false)
 const saveError = ref('')
+
+const openLog = () => {
+  saveError.value = ''
+  showLog.value = true
+}
 
 const submitMood = async () => {
   if (saving.value) return
@@ -272,671 +267,519 @@ const submitMood = async () => {
   try {
     await recordEmotion(draftEmotion.value, draftIntensity.value, draftNote.value.trim())
     draftNote.value = ''
+    showLog.value = false
     toast.success('心情已记录')
   } catch (e) {
     saveError.value = `记录失败：${(e as Error).message}`
-    toast.error('记录失败，请重试')
   } finally {
     saving.value = false
   }
 }
 
-const calendarDays = computed(() => {
-  const firstDay = new Date(year, month, 1)
-  const lastDay = new Date(year, month + 1, 0)
-  const daysInMonth = lastDay.getDate()
-  const startOffset = (firstDay.getDay() + 6) % 7
-
-  const calendar: {
-    day: number | ''
-    date?: string
-    emotion?: EmotionType
-    hasRecord: boolean
-  }[] = []
-
-  for (let i = 0; i < startOffset; i += 1) {
-    calendar.push({ day: '', hasRecord: false })
-  }
-
-  const calendarData = getEmotionCalendarData(year, month)
-  for (let day = 1; day <= daysInMonth; day += 1) {
-    const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-    calendar.push({
-      day,
-      date: dateStr,
-      emotion: calendarData[dateStr] as EmotionType | undefined,
-      hasRecord: Boolean(calendarData[dateStr]),
-    })
-  }
-
-  while (calendar.length % 7 !== 0) {
-    calendar.push({ day: '', hasRecord: false })
-  }
-
-  return calendar
-})
-
-const shortDate = (date: Date) => {
-  const d = new Date(date)
-  return `${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')}`
-}
-
 onMounted(async () => {
   loading.value = true
   try {
-    await load(30)
+    await load(90)
+  } catch {
+    /* error 已由 store 暴露 */
   } finally {
     loading.value = false
   }
 })
+
+// getEmotionStats 保留给后续扩展；当前页面用月度分布即可
+void getEmotionStats
 </script>
 
 <style scoped>
-.calendar {
-  min-height: 100vh;
-}
-
-.calendar-main {
-  width: min(1100px, calc(100% - var(--gutter) * 2));
-  margin: 0 auto;
-  padding: var(--sp-14) 0 var(--sp-24);
-}
-
-.eyebrow {
+.form-error {
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin: 0 0 13px;
-  color: var(--accent);
-  font-size: var(--fs-12);
-  font-weight: 750;
-}
-
-.page-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--sp-8);
-  padding-bottom: var(--sp-8);
-}
-
-.page-title {
-  margin: 0;
-  color: var(--text-strong);
-  font-size: clamp(30px, 4vw, var(--fs-34));
-  font-weight: 760;
-  line-height: var(--lh-tight);
-}
-
-.page-lead {
-  margin: var(--sp-3) 0 0;
-  max-width: 34em;
-  color: var(--muted);
-  font-size: var(--fs-14);
-  line-height: var(--lh-body);
-}
-
-.page-count {
-  margin: 0;
-  flex-shrink: 0;
-  color: var(--muted-faint);
-  font-size: var(--fs-13);
-}
-
-.summary {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-  margin-bottom: var(--sp-6);
-}
-
-.summary__item {
-  padding: var(--sp-5) var(--sp-5) var(--sp-5) 0;
-  border-right: 1px solid var(--line);
-}
-
-.summary__item:last-child {
-  border-right: 0;
-}
-
-.summary__item span {
-  display: block;
-  color: var(--muted);
-  font-size: var(--fs-13);
-}
-
-.summary__item strong {
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
-  margin-top: 6px;
-  color: var(--text-strong);
-  font-size: var(--fs-28);
-  font-weight: 760;
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-
-.summary__item strong i {
-  font-style: normal;
-  color: var(--muted-faint);
-  font-size: var(--fs-12);
-  font-weight: 400;
-}
-
-.calendar-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  gap: var(--sp-6);
-  align-items: start;
-}
-
-.calendar-main-col {
-  min-width: 0;
-}
-
-.cal-card {
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--bg-soft);
-}
-
-.cal-card__head {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  padding: var(--sp-4) var(--sp-5);
-  border-bottom: 1px solid var(--line);
-}
-
-.cal-card__head h2 {
-  margin: 0;
-  color: var(--text-strong);
-  font-size: var(--fs-16);
-  font-weight: 700;
-}
-
-.cal-card__nav {
-  display: flex;
-  gap: 2px;
-  margin-left: auto;
-}
-
-.cal-card__nav button {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  place-items: center;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  color: var(--muted);
-  background: transparent;
-}
-
-.cal-card__nav button:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.cal {
-  padding: var(--sp-4) var(--sp-5) var(--sp-5);
-}
-
-.cal__weekdays {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 4px;
-  margin-bottom: 6px;
-}
-
-.cal__weekdays span {
-  padding: 4px 0;
-  color: var(--muted-faint);
-  font-size: var(--fs-12);
-  text-align: center;
-}
-
-.cal__days {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 4px;
-}
-
-.cal__day {
-  position: relative;
-  display: flex;
-  min-height: 58px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-start;
   gap: 6px;
-  padding: 7px 0 5px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font-size: var(--fs-13);
-  font-variant-numeric: tabular-nums;
-  transition: background var(--dur) var(--ease);
+  margin-top: var(--sp-4);
+  padding: 10px 12px;
+  border: 1px solid var(--danger);
+  border-radius: var(--r-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: var(--fs-sm);
 }
 
-.cal__day:hover:not(.is-blank) {
-  background: rgba(255, 255, 255, 0.04);
+/* ---------- 语义色：data-mood → CSS 变量 ---------- */
+[data-mood='happy'] { --mood: var(--amber); }
+[data-mood='neutral'] { --mood: var(--accent); }
+[data-mood='angry'] { --mood: var(--primary); }
+[data-mood='anxious'] { --mood: var(--violet); }
+[data-mood='sad'] { --mood: var(--slate); }
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: var(--sp-8);
+  align-items: start;
+  padding: var(--sp-6) 0 var(--sp-4);
 }
 
-.cal__day.is-blank {
-  pointer-events: none;
+/* ---------- 月历 ---------- */
+.cal {
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--bg-soft);
+  box-shadow: var(--shadow-1);
+  overflow: hidden;
 }
 
-.cal__day.has-record {
-  border-color: var(--line);
-}
-
-.cal__day.is-today {
-  border-color: var(--accent-line);
-  color: var(--accent);
-  font-weight: 700;
-}
-
-.cal__num {
-  line-height: 1;
-}
-
-.cal__mark {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-}
-
-.cal-legend {
+.cal__head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-4);
-  padding: var(--sp-3) var(--sp-5) var(--sp-4);
-  border-top: 1px solid var(--line);
-  background: var(--bg);
-  color: var(--muted);
-  font-size: var(--fs-12);
+  padding: var(--sp-5) var(--sp-6);
+  border-bottom: 1px solid var(--line);
 }
 
-.cal-legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.cal-legend i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-}
-
-.record-card {
-  margin-top: var(--sp-4);
-  padding: var(--sp-5);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--bg-soft);
-}
-
-.record-card h2 {
-  margin: 0 0 var(--sp-4);
-  color: var(--text-strong);
-  font-size: var(--fs-16);
-  font-weight: 700;
-}
-
-.record-emotions {
+.cal__month {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-  margin-bottom: var(--sp-4);
+  align-items: baseline;
+  gap: var(--sp-3);
+  margin: 0;
+  font-family: var(--serif);
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  color: var(--text-strong);
 }
 
-.record-emotion {
+.cal__month small {
+  font-family: var(--sans);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--muted-dim);
+}
+
+.cal__nav {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.iconbtn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  height: 36px;
-  padding: 0 14px;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border-radius: var(--r-sm);
   color: var(--muted);
-  background: transparent;
-  font-size: var(--fs-13);
+  background: var(--bg);
   cursor: pointer;
-  transition:
-    color var(--dur) var(--ease),
-    background var(--dur) var(--ease),
-    border-color var(--dur) var(--ease);
 }
 
-.record-emotion i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-}
-
-.record-emotion:hover {
+.iconbtn:hover {
   color: var(--text-strong);
   border-color: var(--line-strong);
 }
 
-.record-emotion.is-active {
-  border-color: var(--bone);
-  color: #171917;
-  background: var(--bone);
-  font-weight: 700;
-}
-
-.record-inputs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-3);
-}
-
-.input {
-  flex: 1 1 240px;
-  min-height: 42px;
-  padding: 10px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  border-radius: var(--radius-card);
-  color: var(--text);
-  background: var(--bg);
-  font-size: var(--fs-13);
-  transition:
-    border-color var(--dur) var(--ease),
-    box-shadow var(--dur) var(--ease);
-}
-
-.input::placeholder {
-  color: var(--muted-faint);
-}
-
-.input:focus {
-  outline: none;
-  border-color: var(--accent-line);
-  box-shadow: var(--ring-accent);
-}
-
-.record-intensity {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  color: var(--muted);
-  font-size: var(--fs-13);
-  white-space: nowrap;
-}
-
-input[type='range'] {
-  width: 108px;
-  height: 24px;
-  accent-color: var(--primary);
-}
-
-.record-intensity b {
-  width: 38px;
-  color: var(--text);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.record-error {
-  margin: var(--sp-3) 0 0;
-  color: var(--primary-hover);
-  font-size: var(--fs-13);
-}
-
-.record-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  margin-top: var(--sp-4);
-  padding-top: var(--sp-3);
-  border-top: 1px solid var(--line);
-}
-
-.small {
-  color: var(--muted-faint);
-  font-size: var(--fs-12);
-}
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 42px;
-  padding: 0 18px;
-  border: 0;
-  border-radius: var(--radius);
-  font-size: var(--fs-13);
-  font-weight: 650;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background var(--dur) var(--ease),
-    opacity var(--dur) var(--ease);
-}
-
-.btn-primary {
-  color: var(--on-primary);
-  background: var(--primary);
-  box-shadow: var(--shadow-primary);
-}
-
-.btn-primary:hover:not(:disabled) {
-  background: var(--primary-hover);
-}
-
-.btn:disabled {
-  opacity: 0.45;
+.iconbtn:disabled {
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
-.side-card {
-  padding: var(--sp-5);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
+.cal__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+  padding: var(--sp-3) var(--sp-6);
+  border-bottom: 1px solid var(--line-soft);
+  font-size: var(--fs-xs);
+  color: var(--muted-dim);
+}
+
+.lg {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lg__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mood);
+}
+
+.cal__dow {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  padding: var(--sp-3) var(--sp-4) 0;
+}
+
+.cal__dow span {
+  text-align: center;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.08em;
+  color: var(--muted-dim);
+}
+
+.cal__grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  padding: var(--sp-3) var(--sp-4) var(--sp-5);
+}
+
+.day {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 3px;
+  width: 100%;
+  min-height: 86px;
+  padding: 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--muted-dim);
+  font: inherit;
+  text-align: left;
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+
+button.day {
+  cursor: pointer;
+}
+
+button.day:hover {
+  border-color: var(--line-strong);
+  background: var(--bg-hover);
+}
+
+.day__n {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  color: var(--muted-dim);
+}
+
+.day__mood {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  font-size: var(--fs-xs);
+  color: var(--mood);
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.day__mood::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: 0 0 auto;
+}
+
+.day__note {
+  max-width: 100%;
+  font-size: var(--fs-xs);
+  color: var(--muted-dim);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.day__none {
+  font-size: var(--fs-xs);
+  opacity: 0.5;
+}
+
+.day--out {
+  background: transparent;
+  border-color: transparent;
+  min-height: 86px;
+}
+
+.day--today {
+  border-color: var(--primary-line);
+  background: var(--primary-soft);
+}
+
+.day--today .day__n {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.day--sel {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary-soft);
   background: var(--bg-soft);
 }
 
-.side-card + .side-card {
-  margin-top: var(--sp-3);
+/* ---------- 右栏 ---------- */
+.panel {
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--bg-soft);
+  padding: var(--sp-5);
+  box-shadow: var(--shadow-1);
 }
 
-.side-card h2 {
+.panel + .panel {
+  margin-top: var(--sp-5);
+}
+
+.panel__title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
   margin: 0 0 var(--sp-4);
+  font-family: var(--serif);
+  font-size: var(--fs-md);
+  font-weight: 600;
   color: var(--text-strong);
-  font-size: var(--fs-13);
-  font-weight: 650;
 }
 
-.side-card p {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--fs-13);
-  line-height: 1.7;
-}
-
-.side-card p + p {
-  margin-top: var(--sp-3);
+.panel__title small {
+  margin-left: auto;
+  font-family: var(--sans);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--muted-dim);
 }
 
 .dist {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
+  gap: 12px;
 }
 
 .dist__row {
   display: grid;
-  grid-template-columns: 52px 1fr 24px;
+  grid-template-columns: 52px 1fr 28px;
   align-items: center;
   gap: var(--sp-3);
-  color: var(--muted);
-  font-size: var(--fs-12);
+  font-size: var(--fs-sm);
+  color: var(--text);
 }
 
 .dist__track {
-  height: 4px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-sunk);
   overflow: hidden;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.08);
 }
 
-.dist__track i {
-  display: block;
+.dist__fill {
   height: 100%;
-  border-radius: 2px;
-  transition: width var(--dur-slow) var(--ease);
+  border-radius: 999px;
+  background: var(--mood);
+  transition: width 260ms var(--ease);
 }
 
-.dist__row b {
-  color: var(--text);
-  font-size: var(--fs-12);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
+.dist__n {
   text-align: right;
+  font-size: var(--fs-xs);
+  color: var(--muted-dim);
 }
 
-.recent {
+.detail__date {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+  font-size: var(--fs-xs);
+  color: var(--muted-dim);
+}
+
+.detail__mood {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--mood) 12%, transparent);
+  color: var(--mood);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+
+.detail__text {
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-sm);
+  line-height: 1.72;
+  color: var(--text);
+}
+
+.detail__empty {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--muted-dim);
+}
+
+.linkbtn {
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.linkbtn:hover {
+  text-decoration: underline;
+}
+
+.tl {
   display: flex;
   flex-direction: column;
 }
 
-.recent__item {
-  display: flex;
-  gap: var(--sp-3);
-  padding: var(--sp-3) 0;
-  border-bottom: 1px solid var(--line);
+.tl__item {
+  position: relative;
+  padding: 0 0 var(--sp-4) var(--sp-5);
+  font-size: var(--fs-sm);
+  color: var(--text);
 }
 
-.recent__item:last-child {
-  border-bottom: 0;
+.tl__item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mood);
+}
+
+.tl__item::after {
+  content: '';
+  position: absolute;
+  left: 2.5px;
+  top: 17px;
+  bottom: 0;
+  width: 1px;
+  background: var(--line);
+}
+
+.tl__item:last-child {
   padding-bottom: 0;
 }
 
-.recent__date {
-  flex-shrink: 0;
-  padding-top: 2px;
-  color: var(--muted-faint);
-  font-size: var(--fs-12);
+.tl__item:last-child::after {
+  display: none;
+}
+
+.tl__time {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  color: var(--muted-dim);
+}
+
+/* ---------- 记录弹窗 ---------- */
+.mood-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: var(--sp-4);
+}
+
+.mood-pick {
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  font: inherit;
+  font-size: var(--fs-sm);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.mood-pick[aria-pressed='true'] {
+  border-color: var(--mood);
+  background: color-mix(in srgb, var(--mood) 12%, transparent);
+  color: var(--mood);
+  font-weight: 600;
+}
+
+.field {
+  display: block;
+  margin-bottom: var(--sp-4);
+}
+
+.field > span {
+  display: block;
+  margin-bottom: 6px;
+  font-size: var(--fs-sm);
+  color: var(--text);
+}
+
+.field > span b {
+  color: var(--primary);
   font-variant-numeric: tabular-nums;
 }
 
-.recent__copy {
-  min-width: 0;
-}
-
-.recent__type {
-  display: flex;
-  align-items: center;
-  gap: 5px;
+.field__input {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  font: inherit;
+  font-size: var(--fs-sm);
   color: var(--text);
-  font-size: var(--fs-13);
 }
 
-.recent__type i {
-  width: 6px;
-  height: 6px;
-  flex-shrink: 0;
-  border-radius: 50%;
+.field__input:focus {
+  outline: none;
+  border-color: var(--primary-line);
+  box-shadow: 0 0 0 3px var(--primary-soft);
 }
 
-.recent__note {
-  display: -webkit-box;
-  overflow: hidden;
-  margin: 2px 0 0;
-  color: var(--muted-faint);
-  font-size: var(--fs-12);
-  line-height: 1.6;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+.field__range {
+  width: 100%;
+  accent-color: var(--primary);
 }
 
-.side-empty {
-  margin: 0;
-  color: var(--muted-faint);
-  font-size: var(--fs-13);
-}
-
-.side-link {
-  display: inline-flex;
-  align-items: center;
-  min-height: 24px;
-  margin-top: var(--sp-4);
-  color: var(--accent);
-  font-size: var(--fs-13);
-}
-
-.side-link:hover {
-  text-decoration: underline;
-}
-
-.alert {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: var(--sp-4);
-  padding: 11px 14px;
-  border: 1px solid var(--primary-line);
-  border-radius: var(--radius);
-  background: var(--danger-soft);
-  color: var(--primary-hover);
-  font-size: var(--fs-13);
-}
-
-@media (max-width: 1024px) {
-  .calendar-grid {
+/* ---------- 响应式：统一 980 / 640 ---------- */
+@media (max-width: 980px) {
+  .layout {
     grid-template-columns: 1fr;
   }
-
-  .page-head {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--sp-3);
-  }
 }
 
-@media (max-width: 760px) {
-  .calendar-main {
-    padding: var(--sp-10) 0 var(--sp-16);
+@media (max-width: 640px) {
+  .cal__grid {
+    gap: 4px;
+    padding: var(--sp-2) var(--sp-3) var(--sp-4);
   }
 
-  .summary {
-    grid-template-columns: 1fr;
+  .day,
+  .day--out {
+    min-height: 58px;
+    padding: 5px;
   }
 
-  .summary__item {
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-    padding: var(--sp-4) 0;
+  .day__note {
+    display: none;
   }
 
-  .summary__item:last-child {
-    border-bottom: 0;
+  .day__mood::before {
+    display: none;
   }
 
-  .cal__day {
-    min-height: 50px;
-    font-size: var(--fs-12);
-  }
-
-  .record-inputs .btn {
-    width: 100%;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dist__track i {
-    transition: none;
+  .cal__head,
+  .cal__legend {
+    padding-left: var(--sp-4);
+    padding-right: var(--sp-4);
   }
 }
 </style>

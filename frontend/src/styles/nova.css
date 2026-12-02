@@ -1,0 +1,847 @@
+/* ==========================================================================
+   朝暮 · 页面过渡层（变量已迁移到 design-tokens.css，此处保留现有页的结构类）
+   ========================================================================== */
+
+.nova {
+  min-height: 100vh;
+  color-scheme: light;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: var(--fs-md);
+  line-height: var(--lh-body);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* ---------- 基础重置（只在新版子树里） ---------- */
+
+.nova *,
+.nova *::before,
+.nova *::after {
+  box-sizing: border-box;
+}
+
+.nova a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.nova img {
+  display: block;
+  max-width: 100%;
+}
+
+.nova button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.nova ul,
+.nova ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nova p {
+  margin: 0;
+}
+
+.nova h1,
+.nova h2,
+.nova h3,
+.nova h4 {
+  margin: 0;
+  font-weight: 600;
+}
+
+.nova :focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+  border-radius: var(--r-sm);
+}
+
+.nova ::selection {
+  background: var(--primary-soft);
+  color: var(--text-strong);
+}
+
+/* ---------- 容器 ---------- */
+
+.nova .shell {
+  width: 100%;
+  max-width: var(--container);
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+
+/* ---------- 文字层级 ---------- */
+
+.nova .eyebrow {
+  margin: 0 0 var(--sp-4);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--primary);
+}
+
+.nova .h-xl,
+.nova .h-lg {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 600;
+  color: var(--text-strong);
+  letter-spacing: -0.01em;
+  line-height: var(--lh-tight);
+  text-wrap: balance;
+}
+
+.nova .h-xl {
+  font-size: var(--fs-2xl);
+}
+
+.nova .h-lg {
+  font-size: var(--fs-xl);
+}
+
+.nova .em-primary {
+  color: var(--primary);
+  font-style: normal;
+}
+
+.nova .lede {
+  margin: var(--sp-5) 0 0;
+  max-width: 30em;
+  font-size: var(--fs-md);
+  line-height: 1.75;
+  color: var(--muted);
+}
+
+/* ---------- 页头：mono 小标签 + 衬线标题 + 说明 + 右侧动作 ---------- */
+
+.nova .pagehead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-6);
+  padding: var(--sp-12) 0 var(--sp-5);
+  border-bottom: 1px solid var(--line);
+}
+
+.nova .pagehead__text {
+  flex: 1 1 420px;
+  min-width: 0;
+}
+
+.nova .pagehead__side {
+  display: flex;
+  gap: var(--sp-3);
+  padding-bottom: 4px;
+}
+
+.nova .pagehead .h-xl {
+  font-size: clamp(32px, 3.4vw, 48px);
+}
+
+@media (max-width: 700px) {
+  .nova .pagehead {
+    padding-top: var(--sp-8);
+  }
+  .nova .pagehead__side {
+    width: 100%;
+  }
+  .nova .pagehead__side .btn {
+    flex: 1;
+  }
+}
+
+/* ---------- 区块标题 ---------- */
+
+.nova .sect-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  padding-bottom: var(--sp-3);
+  border-bottom: 1px solid var(--line);
+}
+
+.nova .sect-head h2 {
+  font-family: var(--serif);
+  font-size: var(--fs-lg);
+  color: var(--text-strong);
+}
+
+.nova .sect-head__count {
+  font-size: var(--fs-xs);
+  color: var(--muted-dim);
+}
+
+.nova .sect-head__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  padding: 0 4px;
+  margin-left: auto;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.nova .sect-head__link:hover {
+  color: var(--primary);
+}
+
+/* ---------- 顶栏 ---------- */
+
+.nova .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  height: var(--topbar-h);
+  background: rgba(250, 247, 242, 0.88);
+  backdrop-filter: saturate(1.4) blur(14px);
+  -webkit-backdrop-filter: saturate(1.4) blur(14px);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.nova .topbar__in {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  height: 100%;
+}
+
+/* 品牌标记由 BrandMark 内部排版，容器只负责对齐 */
+.nova .brand {
+  display: inline-flex;
+  align-items: center;
+  padding: 12px 4px;
+  color: var(--text-strong);
+  white-space: nowrap;
+}
+
+.nova .nav {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  margin-left: auto;
+}
+
+.nova .nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--sp-4);
+  border-radius: var(--r-md);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+
+.nova .nav a:hover {
+  color: var(--text-strong);
+  background: var(--bg-hover);
+}
+
+.nova .nav a[aria-current="page"] {
+  color: var(--text-strong);
+  background: var(--bg-sunk);
+}
+
+.nova .topbar__right {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-left: var(--sp-4);
+}
+
+@media (max-width: 900px) {
+  .nova .nav {
+    display: none;
+  }
+  .nova .topbar__right {
+    margin-left: auto;
+  }
+}
+
+/* ---------- 按钮 ---------- */
+
+.nova .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  min-height: 48px;
+  padding: 0 var(--sp-6);
+  border-radius: var(--r-md);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: transform var(--dur) var(--ease), background var(--dur) var(--ease),
+    border-color var(--dur) var(--ease), color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+
+.nova .btn:active {
+  transform: translateY(1px);
+}
+
+.nova .btn--primary {
+  background: var(--primary);
+  color: var(--on-primary);
+  box-shadow: var(--shadow-brand);
+}
+
+.nova .btn--primary:hover {
+  background: var(--primary-hover);
+}
+
+.nova .btn--ink {
+  background: var(--ink);
+  color: var(--on-ink);
+  box-shadow: 0 8px 20px rgba(31, 27, 23, 0.16);
+}
+
+.nova .btn--ink:hover {
+  background: var(--ink-hover);
+}
+
+.nova .btn--ghost {
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.nova .btn--ghost:hover {
+  border-color: var(--primary-line);
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.nova .btn--quiet {
+  min-height: 44px;
+  padding: 0 var(--sp-4);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  background: var(--bg-soft);
+}
+
+.nova .btn--quiet:hover {
+  color: var(--text-strong);
+  border-color: var(--line-strong);
+}
+
+.nova .btn--sm {
+  min-height: 40px;
+  padding: 0 var(--sp-5);
+}
+
+.nova .btn--block {
+  width: 100%;
+}
+
+.nova .btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.nova .pill-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--sp-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.6);
+  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.nova .pill-link:hover,
+.nova .pill-link[aria-current="page"] {
+  border-color: var(--primary-line);
+  color: var(--primary);
+}
+
+/* ---------- 图标按钮 ---------- */
+
+.nova .iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  color: var(--muted);
+  background: var(--bg-soft);
+  transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+
+.nova .iconbtn:hover {
+  color: var(--primary);
+  border-color: var(--primary-line);
+}
+
+/* ---------- 头像 ---------- */
+
+.nova .avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border-radius: 50%;
+  font-family: var(--serif);
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--on-ink);
+  background: var(--ink);
+}
+
+.nova .avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.nova .avatar--sm {
+  width: 32px;
+  height: 32px;
+  font-size: var(--fs-sm);
+}
+
+.nova .avatar--md {
+  width: 44px;
+  height: 44px;
+  font-size: var(--fs-md);
+}
+
+.nova .avatar--lg {
+  width: 72px;
+  height: 72px;
+  font-size: var(--fs-xl);
+}
+
+.nova .avatar--xl {
+  width: 88px;
+  height: 88px;
+  font-size: var(--fs-xl);
+}
+
+/* ---------- 进度条 ---------- */
+
+.nova .meter {
+  position: relative;
+  height: 3px;
+  border-radius: var(--r-pill);
+  background: var(--bg-sunk);
+  overflow: hidden;
+}
+
+.nova .meter > i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--primary);
+}
+
+/* ---------- 计数卡（页头下方的数字条） ---------- */
+
+.nova .stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: var(--sp-6);
+  padding: var(--sp-5) 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--bg-soft);
+}
+
+.nova .stat {
+  padding: 0 var(--sp-6);
+}
+
+.nova .stat + .stat {
+  border-left: 1px solid var(--line-soft);
+}
+
+.nova .stat__num {
+  display: block;
+  font-family: var(--serif);
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--text-strong);
+}
+
+.nova .stat__num small {
+  margin-left: 3px;
+  font-family: var(--sans);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  color: var(--muted-dim);
+}
+
+.nova .stat__label {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--fs-xs);
+  color: var(--muted-dim);
+}
+
+@media (max-width: 1000px) {
+  .nova .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--sp-5) 0;
+  }
+  .nova .stat:nth-child(odd) {
+    border-left: 0;
+  }
+  .nova .stat:nth-child(3),
+  .nova .stat:nth-child(4) {
+    border-top: 1px solid var(--line-soft);
+    padding-top: var(--sp-5);
+  }
+}
+
+/* ---------- 筛选 chip ---------- */
+
+.nova .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 0 var(--sp-4);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+
+.nova .chip:hover {
+  color: var(--text-strong);
+  background: var(--bg-hover);
+}
+
+.nova .chip[aria-pressed="true"] {
+  color: var(--on-ink);
+  background: var(--ink);
+  font-weight: 500;
+}
+
+.nova .chip__n {
+  font-size: var(--fs-xs);
+  color: var(--muted-dim);
+}
+
+.nova .chip[aria-pressed="true"] .chip__n {
+  color: var(--on-ink);
+  opacity: 0.62;
+}
+
+/* ---------- 侧栏面板 ---------- */
+
+.nova .panel {
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--bg-soft);
+  padding: var(--sp-5);
+  box-shadow: var(--shadow-1);
+}
+
+.nova .panel + .panel {
+  margin-top: var(--sp-5);
+}
+
+.nova .panel__title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-4);
+  font-family: var(--serif);
+  font-size: var(--fs-md);
+  color: var(--text-strong);
+}
+
+.nova .panel__title small {
+  margin-left: auto;
+  font-family: var(--sans);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--muted-dim);
+}
+
+/* ---------- 输入 ---------- */
+
+.nova .input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 var(--sp-4);
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+
+.nova .input::placeholder {
+  color: var(--muted-dim);
+}
+
+.nova .input:focus {
+  outline: none;
+  border-color: var(--primary-line);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
+/* ---------- 页脚 ---------- */
+
+.nova .footer {
+  border-top: 1px solid var(--line);
+  margin-top: var(--sp-24);
+  padding: var(--sp-10) 0 var(--sp-12);
+}
+
+.nova .footer__in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-6);
+}
+
+.nova .footer__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-6);
+  margin-left: auto;
+  font-size: var(--fs-sm);
+  color: var(--muted-dim);
+}
+
+.nova .footer__links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.nova .footer__links a:hover {
+  color: var(--text-strong);
+}
+
+.nova .footer__note {
+  margin-left: var(--sp-6);
+  font-size: var(--fs-xs);
+  color: var(--muted-dim);
+}
+
+@media (max-width: 700px) {
+  .nova .footer {
+    margin-top: var(--sp-16);
+  }
+  .nova .footer__links {
+    margin-left: 0;
+    gap: var(--sp-4);
+  }
+}
+
+/* ---------- 弱提示 / 空态 ---------- */
+
+.nova .hint {
+  font-size: var(--fs-xs);
+  line-height: 1.6;
+  color: var(--muted-dim);
+}
+
+.nova .empty {
+  padding: var(--sp-16) var(--sp-6);
+  text-align: center;
+  color: var(--muted-dim);
+}
+
+.nova .empty strong {
+  display: block;
+  margin-bottom: var(--sp-2);
+  font-family: var(--serif);
+  font-size: var(--fs-lg);
+  color: var(--text-strong);
+}
+
+/* ---------- 表单原语 ---------- */
+
+.nova .field {
+  display: block;
+}
+
+.nova .field > span {
+  display: block;
+  margin-bottom: var(--sp-2);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--text);
+}
+
+.nova .field > small {
+  display: block;
+  margin-top: var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--muted-dim);
+}
+
+.nova .form-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-4);
+  padding: 10px var(--sp-3);
+  border: 1px solid var(--primary-line);
+  border-radius: var(--r-md);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+.nova .form-error svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.nova .seg {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-sunk);
+}
+
+.nova .seg button {
+  flex: 1;
+  min-height: 40px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.nova .seg button[aria-selected='true'] {
+  background: var(--bg-soft);
+  color: var(--text-strong);
+  box-shadow: var(--shadow-1);
+}
+
+.nova .divider {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: var(--sp-5) 0;
+  font-size: var(--fs-xs);
+  color: var(--muted-dim);
+}
+
+.nova .divider::before,
+.nova .divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.nova .spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  opacity: 0.7;
+  animation: nova-spin 0.7s linear infinite;
+}
+
+@keyframes nova-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nova .spinner {
+    animation: none;
+  }
+}
+
+/* ---------- 补充表单与标签原语 ---------- */
+
+.nova .textarea {
+  display: block;
+  width: 100%;
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-soft);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  line-height: 1.7;
+  resize: vertical;
+}
+
+.nova .textarea::placeholder {
+  color: var(--muted-dim);
+}
+
+.nova .textarea:focus {
+  outline: none;
+  border-color: var(--primary-line);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
+.nova .select {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-soft);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+
+.nova .select:focus {
+  outline: none;
+  border-color: var(--primary-line);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
+.nova .tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.nova .iconbtn--danger:hover {
+  color: var(--primary);
+  border-color: var(--primary-line);
+  background: var(--primary-soft);
+}
+
+.nova .btn--block {
+  width: 100%;
+}

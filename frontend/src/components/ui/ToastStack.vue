@@ -98,13 +98,13 @@ const iconPath: Record<ToastKind, string> = {
 }
 
 .toast--success .toast__icon {
-  color: #0e1a14;
+  color: var(--on-primary);
   background: var(--accent);
 }
 
 .toast--info .toast__icon {
-  color: #17120f;
-  background: var(--bone);
+  color: var(--on-ink);
+  background: var(--ink);
 }
 
 .toast__icon svg {

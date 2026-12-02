@@ -128,8 +128,13 @@ export const useChatStore = defineStore('chat', () => {
    * 拉取会话列表。
    * @param companionId 只拉某个伴侣的会话；不传则拉全部（历史页用）
    * @param withMessages 是否同时拉每条会话的消息（历史页做预览/搜索需要）
+   * @param previewLimit 不传 withMessages 时，只对最近 N 条会话预取消息做预览
    */
-  async function loadConversations(companionId?: string, withMessages = false): Promise<void> {
+  async function loadConversations(
+    companionId?: string,
+    withMessages = false,
+    previewLimit = 0,
+  ): Promise<void> {
     loading.value = true
     try {
       const suffix = companionId ? `?companionId=${encodeURIComponent(companionId)}&page=1&pageSize=50` : '?page=1&pageSize=50'
@@ -146,10 +151,15 @@ export const useChatStore = defineStore('chat', () => {
       error.value = ''
       fromCache.value = false
 
-      if (withMessages) {
-        await Promise.all(mapped.map(conv =>
-          conv.messages.length ? Promise.resolve() : loadMessages(conv.id).catch(() => undefined)
-        ))
+      // 预览预取：只取最近 N 条、只取还没消息的，并发 4，单个失败静默降级
+      const needPreview = withMessages ? mapped.length : Math.min(previewLimit, mapped.length)
+      if (needPreview > 0) {
+        const targets = mapped.slice(0, needPreview).filter(c => !c.messages.length)
+        for (let i = 0; i < targets.length; i += 4) {
+          await Promise.all(
+            targets.slice(i, i + 4).map(c => loadMessages(c.id).catch(() => undefined)),
+          )
+        }
       }
       writeCache()
     } catch (e) {

@@ -62,11 +62,11 @@ const toggle = () => {
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
-  border: 0;
+  border: 1px solid var(--line);
   border-radius: var(--radius-pill);
-  background: #343832;
+  background: var(--bg-sunk);
   cursor: pointer;
-  transition: background var(--dur) var(--ease);
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
 }
 
 .toggle:disabled {
@@ -78,7 +78,8 @@ const toggle = () => {
   position: absolute;
   top: 50%;
   border-radius: 50%;
-  background: #8d8f89;
+  background: var(--bg-soft);
+  box-shadow: var(--shadow-1);
   transform: translateY(-50%);
   transition:
     transform var(--dur) var(--ease),
@@ -92,18 +93,19 @@ const toggle = () => {
 }
 
 .toggle--md .toggle__knob {
-  left: 3px;
+  left: 2px;
   width: 16px;
   height: 16px;
 }
 
 .toggle--md.is-on {
-  background: rgba(101, 216, 197, 0.32);
+  border-color: var(--accent);
+  background: var(--accent);
 }
 
 .toggle--md.is-on .toggle__knob {
   transform: translate(16px, -50%);
-  background: var(--accent);
+  background: var(--bg-soft);
 }
 
 /* sm：32×18 */
@@ -113,18 +115,19 @@ const toggle = () => {
 }
 
 .toggle--sm .toggle__knob {
-  left: 2px;
+  left: 1px;
   width: 14px;
   height: 14px;
 }
 
 .toggle--sm.is-on {
-  background: rgba(101, 216, 197, 0.32);
+  border-color: var(--accent);
+  background: var(--accent);
 }
 
 .toggle--sm.is-on .toggle__knob {
   transform: translate(14px, -50%);
-  background: var(--accent);
+  background: var(--bg-soft);
 }
 
 @media (prefers-reduced-motion: reduce) {

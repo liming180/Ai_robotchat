@@ -1,4 +1,4 @@
-# AI 情侣互动产品 (AI Companion)
+# 朝暮（ZHAOMU）
 
 一个温馨浪漫的 AI 陪伴聊天应用，采用现代前后端分离架构，基于 Vue 3 + FastAPI + GLM 大模型构建。
 

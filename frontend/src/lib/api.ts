@@ -248,6 +248,12 @@ export function unwrapPython<T>(payload: unknown, status = 0): T {
  * 401/403 时尝试用 refreshToken 换新 token 并重试一次；刷新失败则清 token 跳 /login。
  */
 export async function javaFetch<T = unknown>(path: string, options: FetchOptions = {}): Promise<T> {
+  const { isMockEnabled, mockJavaRequest, UNHANDLED_MOCK } = await import('@/mocks')
+  if (isMockEnabled()) {
+    const mocked = await mockJavaRequest<T>(path, options)
+    if (mocked !== UNHANDLED_MOCK) return mocked as T
+  }
+
   const withAuth = options.auth !== false
   const base = getApiBase()
 
@@ -273,6 +279,12 @@ export async function javaFetch<T = unknown>(path: string, options: FetchOptions
 // ── Python AI 请求 ──
 /** 调 Python AI 服务（非流式），返回解包后的 data */
 export async function aiFetch<T = unknown>(path: string, options: FetchOptions = {}): Promise<T> {
+  const { isMockEnabled, mockAiRequest, UNHANDLED_MOCK } = await import('@/mocks')
+  if (isMockEnabled()) {
+    const mocked = await mockAiRequest<T>(path, options)
+    if (mocked !== UNHANDLED_MOCK) return mocked as T
+  }
+
   const res = await rawFetch(getAiBase(), path, buildInit(options, options.auth === true))
   const payload = await readJson(res)
   if (!res.ok && payload === null) {

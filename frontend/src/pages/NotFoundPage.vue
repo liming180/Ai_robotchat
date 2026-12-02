@@ -1,111 +1,140 @@
 <template>
-  <div class="not-found">
-    <div class="not-found__inner">
-      <p class="not-found__code" aria-hidden="true">404</p>
-      <h1 class="not-found__title">页面不存在</h1>
-      <p class="not-found__desc">你访问的页面可能已被移除，或者地址输入有误。</p>
+  <main class="notfound">
+    <div class="notfound__in">
+      <p class="notfound__num" aria-hidden="true">4<span>0</span>4</p>
+      <h1>这一页没有留下痕迹</h1>
+      <p>链接可能已经失效，或者它属于别人。回到首页，或者去伴侣广场找个伙伴聊聊。</p>
 
-      <div class="not-found__actions">
-        <button type="button" class="btn btn-primary" @click="router.push('/')">
-          <ArrowLeft :size="16" />
-          返回首页
-        </button>
-        <button type="button" class="btn btn-ghost" @click="router.push('/square')">
-          去伴侣广场
-        </button>
+      <div class="notfound__actions">
+        <BaseButton variant="ink" @click="router.push('/')">
+          <ChevronLeft :size="14" />
+          回到首页
+        </BaseButton>
+        <BaseButton variant="ghost" @click="router.push('/square')">去伴侣广场</BaseButton>
       </div>
+
+      <nav class="notfound__links" aria-label="快捷入口">
+        <router-link to="/square">伴侣广场</router-link>
+        <router-link to="/memory">记忆</router-link>
+        <router-link to="/notes">随笔</router-link>
+        <router-link to="/profile">我的空间</router-link>
+      </nav>
+
+      <p class="notfound__code">ERROR 404 · PAGE NOT FOUND</p>
     </div>
-  </div>
+  </main>
 </template>
 
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
-import { ArrowLeft } from 'lucide-vue-next'
+import { ChevronLeft } from 'lucide-vue-next'
+import BaseButton from '@/components/base/BaseButton.vue'
 
 const router = useRouter()
 </script>
 
 <style scoped>
-.not-found {
-  display: grid;
-  min-height: 100vh;
-  place-items: center;
-  padding: var(--sp-6);
+.notfound {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: var(--sp-10) var(--sp-5);
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.notfound::before {
+  content: '';
+  position: absolute;
+  inset: -30% -10% auto 30%;
+  height: 640px;
+  background: radial-gradient(circle at 50% 40%, rgba(255, 139, 114, 0.22), transparent 64%);
+  pointer-events: none;
+}
+
+.notfound__in {
+  position: relative;
+  z-index: 1;
+  max-width: 30em;
   text-align: center;
 }
 
-.not-found__inner {
-  max-width: 30em;
-}
-
-.not-found__code {
+.notfound__num {
   margin: 0;
-  color: var(--primary);
-  font-size: clamp(72px, 14vw, 132px);
-  font-weight: 760;
-  line-height: 1;
+  font-family: var(--serif);
+  font-size: 132px;
+  font-weight: 600;
+  line-height: 0.92;
   letter-spacing: -0.04em;
-  font-variant-numeric: tabular-nums;
+  color: transparent;
+  -webkit-text-stroke: 2px var(--muted-dim);
+  user-select: none;
 }
 
-.not-found__title {
-  margin: var(--sp-4) 0 0;
+.notfound__num span {
+  color: var(--primary);
+  -webkit-text-stroke: 0;
+}
+
+.notfound h1 {
+  margin: var(--sp-6) 0 0;
+  font-family: var(--serif);
+  font-size: var(--fs-xl);
+  font-weight: 600;
   color: var(--text-strong);
-  font-size: var(--fs-25);
-  font-weight: 720;
+  line-height: 1.24;
 }
 
-.not-found__desc {
+.notfound p {
   margin: var(--sp-3) 0 0;
+  font-size: var(--fs-md);
+  line-height: 1.8;
   color: var(--muted);
-  font-size: var(--fs-14);
-  line-height: var(--lh-body);
 }
 
-.not-found__actions {
+.notfound__actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: var(--sp-3);
-  margin-top: var(--sp-7);
+  margin-top: var(--sp-8);
 }
 
-.btn {
+.notfound__links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-6);
+  margin: var(--sp-8) 0 0;
+  padding-top: var(--sp-6);
+  border-top: 1px solid var(--line-soft);
+  font-size: var(--fs-sm);
+  color: var(--muted-dim);
+}
+
+.notfound__links a {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 20px;
-  border: 0;
-  border-radius: var(--radius);
-  font-size: var(--fs-14);
-  font-weight: 700;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background var(--dur) var(--ease),
-    border-color var(--dur) var(--ease);
+  min-height: 40px;
 }
 
-.btn-primary {
-  color: var(--on-primary);
-  background: var(--primary);
-  box-shadow: var(--shadow-primary);
+.notfound__links a:hover {
+  color: var(--primary);
 }
 
-.btn-primary:hover {
-  background: var(--primary-hover);
+.notfound__code {
+  margin: var(--sp-6) 0 0;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.12em;
+  color: var(--muted-dim);
 }
 
-.btn-ghost {
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  color: var(--text);
-  background: transparent;
-}
-
-.btn-ghost:hover {
-  border-color: var(--line-strong);
-  background: rgba(255, 255, 255, 0.04);
+@media (max-width: 980px) {
+  .notfound__num {
+    font-size: 72px;
+  }
 }
 </style>

@@ -2,12 +2,13 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { javaFetch, setTokens, clearTokens, accessToken, clearBusinessCache, ApiError } from '@/lib/api'
 
-/** 与 Java `AuthResponse.UserInfo` 一一对应 */
+/** 与 Java `AuthResponse.UserInfo` 一一对应（createdAt 为补齐缺口可选字段） */
 export interface User {
   id: string
   email: string
   name: string
   avatar?: string | null
+  createdAt?: string
 }
 
 /** 登录/注册/刷新的响应体 */

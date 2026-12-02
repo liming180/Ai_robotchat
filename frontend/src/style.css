@@ -1,6 +1,6 @@
 /* ==========================================================================
-   AI 伴侣 · 全局样式
-   设计变量在 styles/tokens.css（先加载这个再加载本文件）。
+   朝暮 · 全局样式
+   设计变量在 styles/design-tokens.css（先加载 tokens 再加载本文件）。
    ========================================================================== */
 
 @tailwind base;
@@ -8,10 +8,10 @@
 @tailwind utilities;
 
 :root {
-  font-family: var(--font-sans);
+  font-family: var(--sans);
   line-height: var(--lh-body);
   font-weight: 400;
-  color-scheme: dark;
+  color-scheme: light;
 
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -30,11 +30,6 @@ body {
   min-height: 100vh;
   background-color: var(--bg);
   color: var(--text);
-  /* 与 SquarePage 一致的暖冷双光斑底 */
-  background-image:
-    radial-gradient(circle at 13% 8%, rgba(45, 212, 191, 0.07), transparent 26rem),
-    radial-gradient(circle at 88% 24%, rgba(255, 139, 114, 0.06), transparent 28rem);
-  background-attachment: fixed;
 }
 
 img {
@@ -53,13 +48,13 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent-line);
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
 ::selection {
-  background: rgba(101, 216, 197, 0.28);
-  color: #fff;
+  background: var(--primary-soft);
+  color: var(--text-strong);
 }
 
 /* ---------- 滚动条 ---------- */
@@ -74,12 +69,12 @@ button {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(31, 27, 23, 0.14);
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(31, 27, 23, 0.24);
 }
 
 /* ---------- 页面容器 ---------- */

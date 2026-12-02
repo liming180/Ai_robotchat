@@ -93,7 +93,7 @@ withDefaults(defineProps<Props>(), {
   display: block;
   overflow: hidden;
   border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--bg-sunk);
 }
 
 .skeleton__bar--circle {
@@ -109,7 +109,7 @@ withDefaults(defineProps<Props>(), {
   background: linear-gradient(
     90deg,
     transparent,
-    rgba(255, 255, 255, 0.07),
+    rgba(255, 255, 255, 0.55),
     transparent
   );
   animation: skeleton-sweep 2s var(--ease) infinite;

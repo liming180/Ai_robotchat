@@ -1,6 +1,8 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import './styles/tokens.css'
+import './styles/design-tokens.css'
+import './styles/nova.css'
 import './style.css'
 import App from './App.vue'
 import router from './router'
