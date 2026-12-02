@@ -77,11 +77,11 @@
             <span class="conv__art"><AvatarImage :src="getCompanionAvatar(conv.companionId)" :name="getCompanionName(conv.companionId)" :seed="conv.companionId" size="sm" /></span>
             <div class="conv__main">
               <div class="conv__top">
-                <span class="conv__name">{{ getCompanionName(conv.companionId) }}</span>
-                <span class="conv__trait">{{ getCompanionTrait(conv.companionId) }}</span>
+                <span class="conv__name">{{ conv.title || '新对话' }}</span>
+                <span class="conv__trait">{{ getCompanionName(conv.companionId) }} · {{ getCompanionTrait(conv.companionId) }}</span>
                 <span class="conv__count">{{ conv.messages.length }} 条</span>
               </div>
-              <p class="conv__last"><b>{{ conv.title }}</b></p>
+              <p class="conv__last">{{ lastLineOf(conv) }}</p>
             </div>
             <div class="conv__side">
               <time class="conv__time">{{ formatTime(conv.updatedAt) }}</time>
@@ -104,7 +104,7 @@
     <ModalDialog
       :model-value="deleteTarget !== null"
       :title="deleteTarget ? `删除「${deleteTarget.title.slice(0, 20)}」？` : '删除这段对话？'"
-      :description="deleteTarget ? `最后一句：${previewOf(deleteTarget)}` : ''"
+      :description="deleteTarget ? `最后一句：${lastLineOf(deleteTarget)}` : ''"
       :width="440"
       :close-on-backdrop="!deleting"
       :close-on-esc="!deleting"
@@ -252,10 +252,12 @@ const formatTime = (date: Date) => {
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
 }
 
-/** 预览 = 首条用户消息（与标题同源），截 20 字 */
-const previewOf = (conv: Conv) => {
-  const first = conv.messages.find(m => m.role === 'user')?.content?.trim() || conv.title
-  return first.length > 20 ? `${first.slice(0, 20)}…` : first
+/** 第二行：最后一条消息，带发言人前缀（原型口径：我 / 伴侣名） */
+const lastLineOf = (conv: Conv) => {
+  const last = conv.messages[conv.messages.length - 1]
+  if (!last) return getCompanionName(conv.companionId)
+  const speaker = last.role === 'user' ? '我' : getCompanionName(conv.companionId)
+  return `${speaker}：${last.content.trim()}`
 }
 
 const openConversation = (conv: Conv) => {
@@ -469,6 +471,12 @@ const exportAll = () => {
   box-shadow: 0 0 0 1px var(--line);
 }
 
+/* 让 AvatarImage 填满容器，避免固定 size 与容器尺寸不一致造成偏位 */
+.conv__art :deep(.avatar-img) {
+  width: 100%;
+  height: 100%;
+}
+
 .conv__main {
   min-width: 0;
 }
@@ -485,6 +493,10 @@ const exportAll = () => {
   font-size: var(--fs-md);
   font-weight: 600;
   color: var(--text-strong);
+  line-height: 1.4;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

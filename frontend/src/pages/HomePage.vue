@@ -1,5 +1,5 @@
 <template>
-  <AppShell footer-note="对话内容仅你可见">
+  <AppShell width="wide" footer-note="对话内容仅你可见">
     <!-- ===== Hero ===== -->
     <section class="hero">
       <div class="shell hero__in">
@@ -87,28 +87,13 @@
       </div>
     </section>
 
-    <!-- ===== 数字条 ===== -->
-    <section class="shell" aria-label="产品数据">
-      <div class="stats">
-        <div v-if="companionStore.allCompanions.length > 0" class="stat">
-          <div class="stat__num">{{ companionStore.allCompanions.length }}<span>位</span></div>
-          <div class="stat__label">可选伴侣</div>
-          <div class="stat__note">开箱即用，也可自定义</div>
-        </div>
-        <div class="stat">
-          <div class="stat__num">3<span>秒</span></div>
-          <div class="stat__label">平均首次回复</div>
-          <div class="stat__note">流式输出，边想边说</div>
-        </div>
-        <div v-if="showMemCount" class="stat">
-          <div class="stat__num">{{ memoryStore.totalCount }}<span>条</span></div>
-          <div class="stat__label">已归档记忆</div>
-          <div class="stat__note">偏好 / 习惯 / 日子 / 里程碑</div>
-        </div>
-        <div class="stat">
-          <div class="stat__num">100<span>%</span></div>
-          <div class="stat__label">对话仅自己可见</div>
-          <div class="stat__note">记忆与记录随时可删</div>
+    <!-- ===== 数字条（全部真实数据，缺数据时整格隐藏） ===== -->
+    <section v-if="statItems.length" class="shell" aria-label="产品数据">
+      <div class="stats" :class="`stats--${statItems.length}`">
+        <div v-for="s in statItems" :key="s.label" class="stat">
+          <div class="stat__num">{{ s.num }}<span>{{ s.unit }}</span></div>
+          <div class="stat__label">{{ s.label }}</div>
+          <div class="stat__note">{{ s.note }}</div>
         </div>
       </div>
     </section>
@@ -168,7 +153,7 @@
           <article v-for="c in presetCards" :key="c.id" class="card">
             <router-link class="card__cover" :style="coverStyle(c)" :to="`/chat/${c.id}`" :aria-label="`和${c.name}开始聊天`">
               <span class="card__art">
-                <AvatarImage :src="resolveCompanionAvatar(c.avatar)" :name="c.name" :seed="c.id" />
+                <img :src="resolveCompanionAvatar(c.avatar)" :alt="c.name" />
               </span>
               <span class="card__tone">{{ c.personality }}</span>
             </router-link>
@@ -238,21 +223,47 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import { resolveCompanionAvatar } from '@/lib/companionAvatar'
 import { useCompanionStore } from '@/stores/companion'
 import { useMemoryStore } from '@/stores/memory'
+import { useChatStore } from '@/stores/chat'
+import { useNoteStore } from '@/stores/note'
 import type { Companion } from '@/types'
 import { mockReplyForCompanion, isMockEnabled } from '@/mocks'
 
 const router = useRouter()
 const companionStore = useCompanionStore()
 const memoryStore = useMemoryStore()
+const chatStore = useChatStore()
+const noteStore = useNoteStore()
 
 const mockEnabled = isMockEnabled()
 
 /* ---------- 数据 ---------- */
 companionStore.loadCompanions().catch(() => {})
-if (mockEnabled) memoryStore.loadMemories().catch(() => {})
+if (mockEnabled) {
+  memoryStore.loadMemories().catch(() => {})
+  chatStore.loadConversations().catch(() => {})
+  noteStore.loadNotes().catch(() => {})
+}
 
 /** 记忆数仅在 mock 或已真实加载到数据时展示，避免假数字 */
 const showMemCount = computed(() => mockEnabled || memoryStore.totalCount > 0)
+
+/** 数字条：全部来自真实 store，没数据的格不渲染，不编造默认值 */
+const statItems = computed(() => {
+  const items: { num: number | string; unit: string; label: string; note: string }[] = []
+  if (companionStore.allCompanions.length > 0) {
+    items.push({ num: companionStore.allCompanions.length, unit: '位', label: '可选伴侣', note: '开箱即用，也可自定义' })
+  }
+  if (showMemCount.value) {
+    items.push({ num: memoryStore.totalCount, unit: '条', label: '已归档记忆', note: '偏好 / 习惯 / 日子 / 里程碑' })
+  }
+  if (chatStore.conversations.length > 0) {
+    items.push({ num: chatStore.conversations.length, unit: '段', label: '进行中的会话', note: '接着上次继续聊' })
+  }
+  if (noteStore.notes.length > 0) {
+    items.push({ num: noteStore.notes.length, unit: '篇', label: '随笔与故事', note: '对话里留下来的' })
+  }
+  return items
+})
 
 /** 首屏伴侣卡：优先 4 位预置，不足则用自定义补齐，最多 4 张 */
 const presetCards = computed<Companion[]>(() => {
@@ -641,27 +652,36 @@ const steps = [
   font-weight: 500;
 }
 
-/* ---------- 数字条 ---------- */
+/* ---------- 数字条（轻量分隔式，不浮起白卡） ---------- */
 .stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
+  background: transparent;
+  border-radius: 0;
+  padding: 0;
+  margin-top: 0;
+  text-align: center;
+}
+
+.stats--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.stats--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .stat {
-  padding: var(--sp-6) var(--sp-6) var(--sp-6) 0;
+  padding: var(--sp-6) var(--sp-5);
 }
 
 .stat + .stat {
-  padding-left: var(--sp-6);
   border-left: 1px solid var(--line);
 }
 
 .stat__num {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
   font-family: var(--serif);
   font-size: var(--fs-xl);
   font-weight: 600;
@@ -670,7 +690,9 @@ const steps = [
 }
 
 .stat__num span {
-  font-size: var(--fs-sm);
+  margin-left: 3px;
+  font-family: var(--sans);
+  font-size: var(--fs-xs);
   font-weight: 400;
   color: var(--muted-dim);
 }
@@ -686,6 +708,7 @@ const steps = [
   font-size: var(--fs-xs);
   color: var(--muted-dim);
 }
+
 
 .band {
   padding-top: var(--sp-20);

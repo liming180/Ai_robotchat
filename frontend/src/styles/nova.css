@@ -452,65 +452,6 @@
   background: var(--primary);
 }
 
-/* ---------- 计数卡（页头下方的数字条） ---------- */
-
-.nova .stats {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin-top: var(--sp-6);
-  padding: var(--sp-5) 0;
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  background: var(--bg-soft);
-}
-
-.nova .stat {
-  padding: 0 var(--sp-6);
-}
-
-.nova .stat + .stat {
-  border-left: 1px solid var(--line-soft);
-}
-
-.nova .stat__num {
-  display: block;
-  font-family: var(--serif);
-  font-size: var(--fs-xl);
-  font-weight: 600;
-  line-height: 1.1;
-  color: var(--text-strong);
-}
-
-.nova .stat__num small {
-  margin-left: 3px;
-  font-family: var(--sans);
-  font-size: var(--fs-sm);
-  font-weight: 400;
-  color: var(--muted-dim);
-}
-
-.nova .stat__label {
-  display: block;
-  margin-top: 4px;
-  font-size: var(--fs-xs);
-  color: var(--muted-dim);
-}
-
-@media (max-width: 1000px) {
-  .nova .stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--sp-5) 0;
-  }
-  .nova .stat:nth-child(odd) {
-    border-left: 0;
-  }
-  .nova .stat:nth-child(3),
-  .nova .stat:nth-child(4) {
-    border-top: 1px solid var(--line-soft);
-    padding-top: var(--sp-5);
-  }
-}
-
 /* ---------- 筛选 chip ---------- */
 
 .nova .chip {

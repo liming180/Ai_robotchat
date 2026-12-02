@@ -48,9 +48,9 @@
                 @click="selectedDate = cell.date"
               >
                 <span class="day__n">{{ cell.day }}</span>
-                <span v-if="cell.emotion" class="day__mood">{{ moodLabel(cell.emotion) }} · {{ cell.intensity }}</span>
-                <span v-else class="day__none">—</span>
-                <span v-if="cell.note" class="day__note">{{ cell.note }}</span>
+                <span v-if="cell.emotion" class="day__mood" :data-mood="cell.emotion">
+                  <i class="day__dot" />{{ moodLabel(cell.emotion) }}
+                </span>
               </button>
               <div v-else class="day day--out" aria-hidden="true" />
             </div>
@@ -105,6 +105,10 @@
       :close-on-backdrop="!saving"
       :close-on-esc="!saving"
     >
+      <p v-if="todayCount > 0" class="today-hint">
+        今天已经记过 {{ todayCount }} 次，再保存会新增一条今天的心情。
+      </p>
+
       <div class="mood-picks">
         <button
           v-for="m in MOODS"
@@ -246,6 +250,12 @@ const shortDate = (date: Date) => {
   const d = new Date(date)
   return `${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')}`
 }
+
+/** 今天已记录次数：用于弹窗提示“今天已记录” */
+const todayCount = computed(() => {
+  const key = dateKey(new Date())
+  return emotionHistory.value.filter(r => dateKey(new Date(r.timestamp)) === key).length
+})
 
 /* ---------- 记录 ---------- */
 const showLog = ref(false)
@@ -410,7 +420,8 @@ void getEmotionStats
 
 .cal__dow {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
   padding: var(--sp-3) var(--sp-4) 0;
 }
 
@@ -424,7 +435,7 @@ void getEmotionStats
 
 .cal__grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
   padding: var(--sp-3) var(--sp-4) var(--sp-5);
 }
@@ -434,18 +445,33 @@ void getEmotionStats
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  justify-content: space-between;
-  gap: 3px;
+  gap: 4px;
   width: 100%;
-  min-height: 86px;
-  padding: 8px;
-  border: 1px solid var(--line-soft);
+  height: 52px;
+  padding: 7px 8px;
+  border: 0;
   border-radius: var(--r-sm);
-  background: var(--bg);
+  background: rgba(31, 27, 23, 0.022);
   color: var(--muted-dim);
   font: inherit;
   text-align: left;
-  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+  overflow: hidden;
+  transition: background var(--dur) var(--ease);
+}
+
+/* 有记录的格子：浅底 + 左侧情绪色条 */
+.day[data-mood] {
+  background: color-mix(in srgb, var(--mood) 7%, transparent);
+}
+
+.day[data-mood]::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--mood);
 }
 
 button.day {
@@ -453,72 +479,76 @@ button.day {
 }
 
 button.day:hover {
-  border-color: var(--line-strong);
   background: var(--bg-hover);
+}
+
+button.day[data-mood]:hover {
+  background: color-mix(in srgb, var(--mood) 13%, transparent);
 }
 
 .day__n {
   font-family: var(--mono);
   font-size: var(--fs-xs);
+  line-height: 1.1;
   color: var(--muted-dim);
 }
 
+/* 情绪行：色点 + 情绪名，不显示强度与短标签 */
 .day__mood {
   display: flex;
   align-items: center;
   gap: 4px;
   max-width: 100%;
+  min-width: 0;
   font-size: var(--fs-xs);
   color: var(--mood);
   font-weight: 500;
-  line-height: 1.3;
+  line-height: 1.15;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.day__mood::before {
-  content: '';
+.day__dot {
+  flex: 0 0 auto;
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: currentColor;
-  flex: 0 0 auto;
+  background: var(--mood);
 }
 
 .day__note {
   max-width: 100%;
   font-size: var(--fs-xs);
   color: var(--muted-dim);
-  line-height: 1.3;
+  line-height: 1.2;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .day__none {
-  font-size: var(--fs-xs);
-  opacity: 0.5;
+  display: none;
 }
 
+/* 前置/后置占位格：与空格同色，保持 7×6 网格完整、不断层 */
 .day--out {
-  background: transparent;
-  border-color: transparent;
-  min-height: 86px;
+  width: 100%;
+  height: 52px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: rgba(31, 27, 23, 0.022);
 }
 
-.day--today {
-  border-color: var(--primary-line);
-  background: var(--primary-soft);
-}
-
+/* 今天：只把日期数字标红加粗，不描边整格 */
 .day--today .day__n {
   color: var(--primary);
-  font-weight: 600;
+  font-weight: 700;
 }
 
+/* 选中：浅色底 + 内描边，与今天区分 */
 .day--sel {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 2px var(--primary-soft);
-  background: var(--bg-soft);
+  box-shadow: inset 0 0 0 1.5px var(--primary);
 }
 
 /* ---------- 右栏 ---------- */
@@ -691,6 +721,16 @@ button.day:hover {
   margin-bottom: var(--sp-4);
 }
 
+.today-hint {
+  margin: 0 0 var(--sp-4);
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: var(--fs-xs);
+  line-height: 1.6;
+}
+
 .mood-pick {
   padding: 6px 14px;
   border: 1px solid var(--line);
@@ -764,7 +804,7 @@ button.day:hover {
 
   .day,
   .day--out {
-    min-height: 58px;
+    height: 46px;
     padding: 5px;
   }
 

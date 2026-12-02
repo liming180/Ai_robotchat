@@ -67,7 +67,7 @@
 
           <div v-else-if="favoriteCompanions.length" class="favs">
             <router-link v-for="c in favoriteCompanions" :key="c.id" class="fav" :to="`/chat/${c.id}`">
-              <span class="fav__art"><AvatarImage :src="c.avatar" :name="c.name" :seed="c.id" size="sm" /></span>
+              <span class="fav__art"><AvatarImage :src="resolveCompanionAvatar(c.avatar)" :name="c.name" :seed="c.id" size="sm" /></span>
               <span class="fav__copy">
                 <span class="fav__name"><strong>{{ c.name }}</strong><span>{{ c.personality }}</span></span>
                 <span class="fav__desc">{{ lastMsgOf(c.id) || c.description }}</span>
@@ -181,6 +181,7 @@ import { useMemoryStore } from '@/stores/memory'
 import { useNoteStore } from '@/stores/note'
 import { useUserStore } from '@/stores/user'
 import { uploadImage } from '@/lib/api'
+import { resolveCompanionAvatar } from '@/lib/companionAvatar'
 import { compressImage } from '@/lib/image'
 import { getMockActivities, isMockEnabled, type MockActivityItem } from '@/mocks'
 
@@ -538,6 +539,13 @@ const handleLogout = () => {
   overflow: hidden;
   background: var(--bg-sunk);
   box-shadow: 0 0 0 1px var(--line);
+}
+
+/* 让 AvatarImage 填满容器，避免固定 size 与容器尺寸不一致造成偏移 */
+.me__avatar :deep(.avatar-img),
+.fav__art :deep(.avatar-img) {
+  width: 100%;
+  height: 100%;
 }
 
 .skel-circle {

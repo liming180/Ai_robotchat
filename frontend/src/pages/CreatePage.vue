@@ -511,6 +511,11 @@ const submitCompanion = async () => {
   box-shadow: 0 0 0 1px var(--line), 0 0 0 6px var(--bg-hover);
 }
 
+.avatar-pick :deep(.avatar-img) {
+  width: 100%;
+  height: 100%;
+}
+
 .avatar-row__text {
   min-width: 0;
   flex: 1;
