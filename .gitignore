@@ -95,7 +95,13 @@ backend-java/uploads/
 !frontend/.env.example
 # Java 后端环境变量模板（MYSQL_PASSWORD / REDIS_PASSWORD / JWT_SECRET，值留空）
 !backend-java/.env.example
-# 注意：frontend/.env.development 含 SERVICE_TOKEN，不入库
+# 例外：前端生产构建配置（全部相对路径、不含密钥，需入库供新环境直接构建）
+!frontend/.env.production
+!RAG-Knowledge-System/frontend/.env.production
+# 注意：两端的 .env.development 含本地 SERVICE_TOKEN，不入库
+# 例外：Docker 编排需要的环境变量模板（JWT_SECRET / MYSQL_PASSWORD / REDIS_PASSWORD，值留空）
+!deploy/docker/.env.example
+
 
 # 例外：lib/ 是 Python 模板规则，误伤前端源码目录（avatar.ts/utils.ts/api.ts）
 !frontend/src/lib/
@@ -117,3 +123,12 @@ deploy/milvus/ops.local.md
 
 # 前端重做审查目录与原型快照（仅本地使用，不入库）
 _design_audit/
+
+# nginx 服务间密钥注入文件（start-nginx.ps1 生成，含 SERVICE_TOKEN，不入库）
+deploy/nginx/conf/*-service-token.conf
+
+# 开发辅助脚本（仅本地使用，不入库；详见 README）
+*.ps1
+
+# 开发期文档与回归脚本归档（仅本地保留，不入库、不进入提交历史）
+_devnotes/
