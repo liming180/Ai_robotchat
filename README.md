@@ -1,85 +1,156 @@
-# 朝暮（ZHAOMU）
+# 朝暮 ZHAOMU
 
-一个温馨浪漫的 AI 陪伴聊天应用，采用现代前后端分离架构，基于 Vue 3 + FastAPI + GLM 大模型构建。
+> 一个会记住你每一句话的 AI 伴侣。
 
-## 🌐 项目概述
+不是问答机器人，也不是通用聊天助手。朝暮给你一个**有固定性格、会记住你、会记录你情绪变化**的对话对象。它今天记得你昨天说过怕冷，明天会问你那件事后来怎么样了。
 
-AI 情侣互动产品是一个专注于情感陪伴的聊天应用，让用户可以与个性化的 AI 伴侣进行温馨浪漫的对话。应用采用动漫风格的视觉设计，支持自定义 AI 伴侣的性格、外貌和对话风格。
+![官网首页](assets/screenshots/01-home.png)
 
-## 🏗️ 项目架构
+---
+
+## 它能做什么
+
+### 一、和一个"有性格"的伴侣聊天
+
+选定伴侣后进入持续对话。回复由大模型带人设生成，逐字流式吐出，不是等整段返回。
+
+![聊天页面](assets/screenshots/04-chat.png)
+
+| 能力 | 说明 |
+| --- | --- |
+| 流式回复 | SSE 逐字输出，首字快，长回复不卡界面 |
+| 多轮上下文 | 同一会话保留完整上下文，刷新页面历史还在 |
+| 图片理解 | 可以直接发图片，走视觉链路识别画面内容 |
+| 人设稳定 | 每个伴侣有独立的性格设定与说话风格，不会聊着聊着变回通用客服腔 |
+| 知识库增强 | 聊天页右下可开启，让伴侣按你上传的资料回答 |
+
+### 二、广场挑一个，或者自己捏一个
+
+内置多个预置伴侣，覆盖不同性格；也可以从零创建完全属于你的那一个。
+
+| 伴侣广场 | 创建专属伴侣 |
+| :---: | :---: |
+| ![伴侣广场](assets/screenshots/02-square.png) | ![创建伴侣](assets/screenshots/03-create.png) |
+
+**广场**支持按分类筛选（日常聊天 / 知识问答 / 情感陪伴 / 趣味探索）、关键词搜索、收藏。每个卡片展示封面、性格关键词与一句话简介，点开即聊。
+
+**创建**采用五段式表单：头像 → 基本信息 → 性格基调 → 系统提示词 → 知识库。右侧实时预览卡片，改一个字就能看到最终效果。
+
+- 头像可从预设里选，也可以上传，或者让 AI 生成（生成失败自动回落本地 SVG，不会留白）
+- 性格基调 6 选 1，直接决定对话语气
+- 系统提示词可自定义，写多细就多细
+
+### 三、它真的记得你
+
+这是朝暮与普通聊天机器人最本质的区别。
+
+![记忆管理](assets/screenshots/05-memory.png)
+
+- **自动抽取**：聊天中提到的偏好、事实、重要日子、里程碑，会被自动整理成记忆条目
+- **跨会话生效**：下次打开应用，它仍然知道
+- **按伴侣隔离**：不同伴侣的记忆互不可见，不会张冠李戴
+- **可编辑可删除**：记错了能改，不想留就删，删了就真的忘了
+- **语义召回**：记忆写入向量库，对话时按相关性检索，不是把所有记忆一股脑塞进 prompt
+
+### 四、把情绪沉淀下来
+
+![情绪日历](assets/screenshots/06-calendar.png)
+
+记录每天的心情，按月回顾情绪分布，看得出自己的起伏节奏。五种情绪（轻快 / 平静 / 烦躁 / 疲惫 / 低落）对应不同颜色，日历上一眼分辨。
+
+### 五、随笔与聊天记录
+
+随时写下想法，或翻回任何一段对话。
+
+| 随笔 | 聊天记录 |
+| :---: | :---: |
+| ![随笔](assets/screenshots/08-notes.png) | ![聊天记录](assets/screenshots/09-history.png) |
+
+### 六、个人中心
+
+![个人中心](assets/screenshots/07-profile.png)
+
+汇总你的使用数据：伴侣数、会话数、归档记忆数、累计对话条数；最近动态把记忆、情绪、随笔按时间线聚合；还有收藏的伴侣与快捷入口。
+
+---
+
+## 技术实现
+
+### 架构
+
+```
+浏览器 (Vue 3)
+    │
+    ├── /java-api  ──►  Java 业务服务 (:8081)  ── MySQL / Redis
+    │                     ├── 认证、伴侣、会话消息、笔记、上传
+    │                     └── 知识库代理 ──► RAG 服务
+    │
+    └── /ai-api    ──►  Python AI 服务 (:5000) ── SQLite / Redis
+                          ├── LangChain Agent、流式对话
+                          ├── 记忆抽取与召回
+                          └── 知识库强约束预检索 ──► RAG 服务 (:8002) ── Milvus
+```
+
+四个服务各自独立部署，前端只认相对路径，真实地址由 nginx 或 vite proxy 决定——本机、局域网、公网部署都不需要改代码重新打包。
 
 ### 技术栈
 
-#### 前端技术栈
-- **框架**: Vue 3 + Composition API
-- **语言**: TypeScript
-- **构建工具**: Vite 5
-- **路由**: Vue Router 4
-- **状态管理**: Pinia
-- **样式**: Tailwind CSS 3
+| 层 | 选型 |
+| --- | --- |
+| 前端 | Vue 3 + TypeScript + Vite 5 + Pinia + Tailwind CSS |
+| Java 业务 | Spring Boot 3 + MyBatis Plus + MySQL 8 + Redis + JWT |
+| Python AI | FastAPI + SQLAlchemy 2.0 + LangChain 1.x + 智谱 GLM |
+| 向量检索 | Milvus + `bge-m3`（1024 维 dense） |
+| 部署 | Docker Compose + nginx |
 
-#### 后端技术栈
-- **Python AI 服务**：FastAPI + Uvicorn + SQLAlchemy 2.0 + LangChain 1.x + Redis（可选）+ 智谱 GLM（`glm-4.5-air` 文本 / `glm-4v-flash` 视觉 / `cogview-4` 图像）
-- **Java 业务服务**：Spring Boot 3 + MyBatis Plus + MySQL 8 + Redis + JWT 双 Token
-- **RAG 知识库**：FastAPI + Milvus（`bge-m3` 1024 维 dense 检索）
+### 几个关键设计
 
-## 📁 项目结构
+**三段降级，不让用户看到白屏**
+大模型不可用时，依次回落到预设话术库、本地检索兜底。即使上游全挂，对话界面仍然有回复。
 
-```
-Ai_robotchat/
-├── frontend/                    # Vue 3 前端（:3000）
-├── backend/                     # Python AI 服务（:5000）
-│   ├── app/ai/                  # LangChain / RAG / prompts / config
-│   ├── app/services/            # 记忆/情绪 CRUD
-│   ├── main.py                  # 单文件大入口（全部路由）
-│   └── tests/                   # pytest
-├── backend-java/                # Java 业务后端（:8081）
-├── RAG-Knowledge-System/backend/# RAG 知识库服务（:8002）
-├── deploy/                      # 部署资产（docker compose / nginx / 部署指南）
-└── README.md
-```
+**知识库强约束预检索**
+普通做法是让模型自己决定要不要查知识库，结果经常不查。朝暮改成每轮对话前由服务端**确定性检索一次**，把命中规则作为硬性约束拼进 system prompt。检索失败也不会阻断对话，只是在 prompt 里明确标注"未命中"，避免模型用通用知识冒充人设。
 
-## 🚀 快速开始
+**统一鉴权，路径不传身份**
+Java 签发 HS512 JWT，Python 与 RAG 侧同源校验。所有资源归属由 JWT 判定，接口路径里不出现 `userId`，从结构上消除越权面。
+
+**路径契约统一**
+开发用 vite proxy，生产用 nginx 反代，两边都是 `/java-api`、`/ai-api`、`/uploads`、`/rag-api` 同一套前缀。这解决了一个很常见的坑：本地开发正常，打包上线后跨域。
+
+---
+
+## 快速开始
 
 ### 环境要求
 
-- **Node.js**: >= 18
-- **Python**: >= 3.10
-- **MySQL**: >= 8
-- **Redis**: >= 7
+- Node.js ≥ 18
+- Python ≥ 3.10
+- MySQL ≥ 8
+- Redis ≥ 7
+- Docker（Milvus 与可选的 TEI 重排）
 
-### 前端启动
+### 一键部署
+
+完整步骤见 [从零部署指南](deploy/QUICKSTART.md)，包含建库、密钥配置、四个服务的启动顺序与验证方法。
+
+### 分服务启动
 
 ```bash
-# 1. 进入前端目录
+# ── 前端（:3000）──
 cd frontend
-
-# 2. 安装依赖
 npm install
-
-# 3. 开发环境启动 (默认端口 3000)
 npm run dev
 
-# 4. 生产环境构建
-npm run build
-```
-
-> **前端始终连接真实后端**：mock 层已于 2026-12-03 移除。启动前请确保 Java 8081、Python 5000、RAG 8002 已运行，否则页面会显示加载失败而不是假数据。
-
-### 后端启动
-
-```bash
 # ── Python AI 服务（:5000）──
 cd backend
 pip install -r requirements.txt
-cp .env.example .env          # 填入 ZHIPU_API_KEY、SERVICE_TOKEN 等
+cp .env.example .env          # 填入 ZHIPU_API_KEY、SERVICE_TOKEN、JWT_SECRET
 python -m uvicorn main:app --host 0.0.0.0 --port 5000
-# 注意：不要用 python main.py（APP_DEBUG=true 会开 reload，kill 后留孤儿进程占端口）
 
 # ── Java 业务后端（:8081）──
 cd backend-java
 mvn clean install
-mvn spring-boot:run           # 端口与上传地址已在 application.yml 固定为 8081
+mvn spring-boot:run
 
 # ── RAG 知识库（:8002）──
 cd RAG-Knowledge-System/backend
@@ -87,171 +158,87 @@ pip install -r requirements.txt
 python -m uvicorn main:app --host 0.0.0.0 --port 8002
 ```
 
-├── deploy/                      # 部署资产（docker compose / nginx / 部署指南）
+> 前端不包含任何 mock 数据，启动前请确保三个后端都已运行，否则页面会显示加载失败。
 
 ### 访问地址
 
 | 服务 | 地址 |
-|------|------|
-| 前端 | http://localhost:3000 |
-| Java 业务 API | http://localhost:8081/api/v1 |
+| --- | --- |
+| 前端应用 | http://localhost:3000 |
+| Java API | http://localhost:8081/api/v1 |
 | Java Swagger | http://localhost:8081/doc.html |
-| Python AI | http://localhost:5000 |
-| Python API 文档 | http://localhost:5000/docs |
-| RAG 知识库 | http://localhost:8002/docs |
+| Python API | http://localhost:5000/docs |
+| RAG API | http://localhost:8002/docs |
 
-## 📱 核心功能
+---
 
-### 已完成的前端页面
-- ✅ 官网首页 - 产品介绍
-- ✅ 登录/注册 - 用户认证
-- ✅ AI 伴侣广场 - 浏览所有伴侣
-- ✅ AI 伴侣创建 - 自定义创建
-- ✅ 聊天页面 - 核心聊天功能
-- ✅ AI 人设设置 - 个性化配置
-- ✅ 聊天历史记录 - 历史对话
-- ✅ 个人中心 - 用户管理
+## 环境变量
 
-- **后端能力现状（2026-12-03）**：在原有聊天与伴侣链路上补齐个人空间全量统计/动态、伴侣记忆归属、情绪删除、知识库管理与检索测试。Python 记忆/情绪/动态/建议统一使用 Java 同源 HS512 JWT；知识库由 Java `/api/v1/knowledge/**` 统一代理，前端不直连 8002。
-
-## 🔐 环境变量配置
-
-### Python AI 服务（`backend/.env`，模板见 `.env.example`）
+### Python AI 服务 `backend/.env`（模板见 `.env.example`）
 
 ```env
+# 智谱 GLM 三条链路共用一个 key
 ZHIPU_API_KEY=sk-***
 ZHIPU_BASE_URL=https://open.bigmodel.cn/api/paas/v4
 ZHIPU_MODEL=glm-4.5-air
 ZHIPU_VISION_MODEL=glm-4v-flash
 ZHIPU_IMAGE_MODEL=cogview-4
-LLM_TEMPERATURE=0.7
-LLM_MAX_TOKENS=1024
-LLM_TOP_P=0.9
-DATABASE_URL=sqlite:///./ai_companion.db
-REDIS_URL=redis://localhost:6379/1
-# 与 Java/8002 同源；生产 APP_DEBUG=false 时必填，HS512 要求足够长度
-JWT_SECRET=<与 Java 相同的用户级密钥>
+
+# 与 Java / RAG 同源，HS512 需要足够长度
+JWT_SECRET=<与 Java 相同的密钥>
 CORS_ORIGINS=http://localhost:3000
-APP_HOST=0.0.0.0
-APP_PORT=5000
-APP_DEBUG=true
-SERVICE_TOKEN=            # 流式端点共享密钥；留空则不校验（仅本地开发）
+
+# 知识库预检索
+RAG_TIMEOUT=20
+RAG_PREFETCH_ENABLED=true
+RAG_PREFETCH_TOP_K=6
+RAG_PREFETCH_MAX_CHARS=2500
+RAG_PREFETCH_CACHE_TTL=300
 ```
 
-### 前端（`frontend/.env.development`，模板见 `.env.example`）
+### 前端 `frontend/.env.development`（模板见 `.env.example`）
 
 ```env
-VITE_API_BASE_URL=http://localhost:8081
-VITE_AI_BASE_URL=http://localhost:5000
-VITE_SERVICE_TOKEN=       # 与后端 SERVICE_TOKEN 一致
+VITE_API_BASE_URL=/java-api
+VITE_AI_BASE_URL=/ai-api
+VITE_SERVICE_TOKEN=
 ```
 
-### Java 业务后端（`backend-java/src/main/resources/application.yml`）
+生产构建用 `.env.production`，同样全是相对路径、不含密钥，由 nginx 注入服务间令牌。
 
-- MySQL / Redis 密码走用户级环境变量 `MYSQL_PASSWORD` / `REDIS_PASSWORD`（**必须新开终端启动 Java 才生效**）
-- `server.port: 8081`、`app.upload.base-url: http://localhost:8081` 已在 yml 固定
+### Java 业务后端
 
-### RAG 知识库（`RAG-Knowledge-System/backend/.env`，模板见 `.env.example`）
+密码走用户级环境变量 `MYSQL_PASSWORD` / `REDIS_PASSWORD` / `JWT_SECRET`，不写进配置文件。端口与上传地址已在 `application.yml` 固定为 8081。
 
-- `DATABASE_URL` 指向 MySQL `rag_knowledge` 库；`MAIN_DATABASE_URL` 指向 `ai_companion`（伴侣下拉用）
-- Embedding 使用**硅基流动 `BAAI/bge-m3`（1024 维）**，由 Milvus 服务端 Function 自动调用（在 `deploy/milvus/milvus.yaml` 配置 key），无需在 `.env` 里配
+### RAG 知识库 `RAG-Knowledge-System/backend/.env`
+
+- `DATABASE_URL` 指向 MySQL `rag_knowledge` 库
+- Embedding 由 Milvus 服务端 Function 调用 `BAAI/bge-m3`，在 `deploy/milvus/milvus.yaml` 配置 key
 - `ALLOWED_EXTENSIONS=json,md,txt`
-- `MILVUS_USER` / `MILVUS_PASSWORD`：默认 `milvus_rag`（最小权限账号，详见 `deploy/milvus/ops.local.md`）
+- `MILVUS_USER` / `MILVUS_PASSWORD`：默认 `milvus_rag` 最小权限账号
 
-**知识库约束力（2026-12-03 修复）**：切片阶段把同一小节的短规则合并成块（《说话风格设定》1007 字 → 8 块），向量文本带「文档 › 小节」；检索结果回补同文档相邻 2 块。Python 5000 侧每轮**自动预检索**并注入 system prompt，不再依赖模型自觉调工具。相关配置在 `backend/.env`：
+### 可选：Rerank 重排（TEI 自托管）
 
-| 变量 | 默认 | 说明 |
-| --- | --- | --- |
-| `RAG_TIMEOUT` | `20` | 8002 单次检索超时（秒）。冷启动实测 11.7~16.4s，原 3s 会静默回落 |
-| `RAG_PREFETCH_ENABLED` | `true` | 关掉即退回纯工具模式（回滚开关） |
-| `RAG_PREFETCH_TOP_K` | `6` | 每轮注入的规则块数 |
-| `RAG_PREFETCH_MAX_CHARS` | `2500` | 注入正文上限（字符） |
-| `RAG_PREFETCH_CACHE_TTL` | `300` | 同伴侣+同问题缓存秒数；失败短缓存 30s |
-
-### 可选：开启 Rerank 重排（TEI 自托管）
-
-检索默认走纯向量（dense COSINE），质量已足够好。如果想额外加一层**重排序精排**（用本地 TEI 服务对召回结果重新打分），可以开启 Rerank。
-
-> [!WARNING]
-> **内存要求：建议 ≥16GB 物理 内存。** TEI 加载 `BAAI/bge-reranker-v2-m3` 稳态占 ~2.1GB，但 warmup 阶段内存峰值很高。
-> 在 8GB 机器上实测：WSL 4GB 上限时 warmup 反复 OOM 重启（RestartCount=3+）；降到 3GB 更是必然失败。
-
-#### 自动判断（2026-12-05 起，推荐）
-
-├── deploy/                      # 部署资产（docker compose / nginx / 部署指南）
-
-| 条件 | TEI |
-|---|---|
-| 宿主物理内存 ≥ 16GB **且** Docker VM ≥ 6GB | 自动开启 |
-| 任一不满足（如本机 7.8GB / VM 4GB） | 自动关闭，跳过 TEI 容器 |
-
-判定逻辑：宿主机物理内存 ≥ 16GB 且 Docker VM ≥ 6GB 时自动开启，否则关闭。启动时会打印依据：
-
-```
-[start-all] TEI Rerank：关闭 —— 自动关闭：Docker VM 仅 4 GB < 6 GB（来源：.wslconfig）。
-```
-
-想强制覆盖：
-
-```powershell
-├── deploy/                      # 部署资产（docker compose / nginx / 部署指南）
-├── deploy/                      # 部署资产（docker compose / nginx / 部署指南）
-```
-
-> [!NOTE]
-> Docker VM 内存读自 `%USERPROFILE%\.wslconfig` 的 `[wsl2] memory`（未配置时按物理内存 50% 估算）。
-> **不调用 `docker info`** —— 8GB 环境下 daemon 会因内存压力卡死，若启动脚本依赖它，`start-all` 会整个挂住。
-
-#### 手动开启步骤（高于 16GB 但想自己控制时）
+默认走纯向量检索，质量已够用。想加一层精排可以开启 TEI，但**需要 ≥ 16GB 物理内存**：模型稳态占 ~2.1GB，warmup 峰值更高，8GB 机器会反复 OOM。
 
 ```bash
-# 1. 启动 TEI 容器（首次会自动从 HuggingFace 下载模型约 2.1GB；
-#    国内网络建议先在 docker-compose.yml 的 tei 服务下加：
-#    environment:
-#      HF_ENDPOINT: "https://hf-mirror.com"   # 并注释掉 HF_HUB_OFFLINE
-#    下载完成后再恢复 HF_HUB_OFFLINE: "1" 离线运行）
 docker compose -f deploy/milvus/docker-compose.yml up -d tei
-
-# 2. 等待模型加载完成（CPU 冷启动约 1.5~3.5 分钟）
-#    就绪判定：docker logs milvus-tei 出现 "Ready"，或
+# 冷启动约 1.5~3.5 分钟，就绪判定：
 curl http://127.0.0.1:8080/health    # 返回 200
 
-# 3. 打开开关
-#    RAG-Knowledge-System/backend/.env 改为：
-#    RERANK_ENABLED=true
-
-# 4. 重启 RAG 后端（8002），生效
+# 然后在 RAG 的 .env 里开开关，重启 8002
+RERANK_ENABLED=true
 ```
 
-#### 已知限制（实测记录）
+已知限制：低配机器 CPU 推理单次 7s+ 会触发 Milvus 内置超时且不可调；`HYBRID_SEARCH_ENABLED=true` 时 Rerank 会被忽略（Milvus `hybrid_search` 只接受一个 ranker）。
 
-| 问题 | 现象 | 说明 |
-| --- | --- | --- |
-| **8GB 机器 warmup OOM** | TEI 反复重启，卡在 `Warming up model` | `--max-batch-tokens` 已从 2048 降到 512 降低峰值，但 4GB WSL 上限仍不够 |
-| **低配机器 rerank 超时** | 检索报 `Call rerank model failed: ... context deadline exceeded` | Milvus 的 RERANK Function 有内置超时；CPU 推理单次 7s+ 时必超时，且该超时暂无可调配置 |
-| **hybrid 模式不生效** | `HYBRID_SEARCH_ENABLED=true` 时 Rerank 被忽略 | Milvus `hybrid_search` 只允许一个 ranker（RRF），不能叠加 TEI |
+---
 
-#### 关闭方式
+## 部署文档
 
-`.env` 改回 `RERANK_ENABLED=false` 并重启 8002。TEI 容器可保留运行（占 2.1GB 内存），也可以 `docker compose -f deploy/milvus/docker-compose.yml stop tei` 停掉释放内存。
+- [从零部署指南](deploy/QUICKSTART.md) — 环境准备、密钥配置、启动顺序、验证清单
+- [容器化部署](deploy/docker/README.md) — 两个 Python 服务的镜像构建与编排
 
-## 📚 文档
-
-- [从零部署指南](deploy/QUICKSTART.md) - 环境准备、密钥配置、四个服务的启动顺序与验证
-- [容器化部署说明](deploy/docker/README.md) - 两个 Python 服务的镜像构建与编排
-- 接口文档：Java `http://localhost:8081/doc.html`、Python `http://localhost:5000/docs`
-
-## 🤝 开发流程
-
-1. **前端开发**: 先在 `frontend/` 目录下开发，可独立运行
-2. **后端开发**: 按照任务清单在 `backend/` 目录下开发 API
-3. **联调测试**: 完成后进行前后端联调
-4. **提交代码**: 通过 PR 形式合并到主分支
-
-## 📄 许可证
+## 许可证
 
 MIT License
-
-## 💬 联系方式
-
-如有问题或建议，欢迎联系！
