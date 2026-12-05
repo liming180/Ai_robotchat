@@ -727,8 +727,13 @@ def test_preview_chunks_returns_chunks_without_persistence(auth_headers):
     )
     assert r.status_code == 200
     data = r.json()["data"]
-    assert data["total"] == len(data["chunks"]) >= 3
+    # 2026-12-03 起同一小节内的短条目会在 chunk_size 预算内贪心合并，
+    # 因此 3 条短 bullet 可能并成 1 块；断言改为「不丢内容」而非「条数」。
+    assert data["total"] == len(data["chunks"]) >= 1
     assert data["avgChars"] > 0
+    joined = "\n".join(c["content"] for c in data["chunks"])
+    for item in ("条目一", "条目二", "条目三"):
+        assert item in joined
     for i, chunk in enumerate(data["chunks"]):
         assert chunk["index"] == i
         assert chunk["charCount"] == len(chunk["content"])

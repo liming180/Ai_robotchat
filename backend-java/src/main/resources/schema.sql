@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS message (
     conversation_id VARCHAR(36) NOT NULL,
     role VARCHAR(50) NOT NULL,
     content TEXT NOT NULL,
-    -- 图片 URL 的 JSON 数组字符串，如 ["http://localhost:8080/uploads/2026-11/xxx.jpg"]
+    -- 图片 URL 的 JSON 数组字符串，如 ["/uploads/2026-11/xxx.jpg"]（相对路径，见 migration.sql 2026-12-05）
     -- 只存 URL，不存 base64（base64 会撑爆行大小且拖慢列表查询）
     images TEXT,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,

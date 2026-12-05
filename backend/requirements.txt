@@ -25,3 +25,4 @@ openai>=1.40.0
 # MySQL:      pip install pymysql
 # SQLite:     Python 内置，无需额外安装
 psycopg2-binary>=2.9.0
+PyJWT>=2.8.0

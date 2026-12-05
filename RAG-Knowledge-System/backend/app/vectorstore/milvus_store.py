@@ -41,6 +41,13 @@ SCORE_SCALE_RRF = "rrf"
 # 超过此值的文档必须分批写入，见 insert()。
 MAX_INSERT_BATCH = 64
 
+# 服务端 Embedding 配置（2026-12-03 从智谱 embedding-3 切到硅基流动 BAAI/bge-m3）。
+# 维度必须与 milvus.yaml 的 providers.siliconflow 以及已建集合的 dense 字段一致；
+# 换模型/换维度必须重建集合，否则插入会因维度不匹配失败。
+EMBEDDING_PROVIDER = "siliconflow"
+EMBEDDING_MODEL = "BAAI/bge-m3"
+EMBEDDING_DIM = 1024
+
 
 class MilvusStore:
     """Milvus 向量存储（单集合 + Partition Key 隔离）
@@ -114,7 +121,7 @@ class MilvusStore:
         fields = [
             FieldSchema(name="id", dtype=DataType.INT64, is_primary=True, auto_id=True),
             text_field,
-            FieldSchema(name="dense", dtype=DataType.FLOAT_VECTOR, dim=2048),  # Embedding-3 2048 维
+            FieldSchema(name="dense", dtype=DataType.FLOAT_VECTOR, dim=EMBEDDING_DIM),
             # Java / MySQL 的伴侣与知识库 ID 是 UUID 或 preset-* 字符串，不能强转 INT64。
             # 36 字符带连字符 UUID 直接原值保存，Partition Key 同样支持 VARCHAR。
             FieldSchema(name="companion_id", dtype=DataType.VARCHAR, max_length=36, is_partition_key=True),
@@ -129,16 +136,18 @@ class MilvusStore:
 
         schema = CollectionSchema(fields=fields, description="RAG 知识库切片")
 
-        # 挂载服务端 Embedding Function：插入/检索时由 Milvus 服务端调用智谱 Embedding-3 自动生成 dense 向量
-        # provider 名对应 deploy/milvus/milvus.yaml 的 function.textEmbedding.providers.openai（url 已指向智谱端点）
+        # 挂载服务端 Embedding Function：插入/检索时由 Milvus 服务端调用硅基流动
+        # BAAI/bge-m3（1024 维）自动生成 dense 向量。
+        # provider 名对应 deploy/milvus/milvus.yaml 的 function.textEmbedding.providers.siliconflow
+        # 2026-12-03：智谱 embedding-3 余额耗尽（HTTP 429 code 1113），切换到硅基流动。
         embedding_fn = Function(
             name="text_embedding",
             function_type=FunctionType.TEXTEMBEDDING,
             input_field_names=["text"],
             output_field_names=["dense"],
             params={
-                "provider": "openai",
-                "model_name": "embedding-3",  # 默认输出 2048 维，与 dense 字段 dim 一致
+                "provider": EMBEDDING_PROVIDER,
+                "model_name": EMBEDDING_MODEL,  # bge-m3 输出 1024 维，与 dense 字段 dim 一致
             },
         )
         schema.add_function(embedding_fn)

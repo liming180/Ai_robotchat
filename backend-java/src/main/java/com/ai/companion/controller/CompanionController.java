@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
@@ -74,10 +75,11 @@ public class CompanionController {
     @Operation(summary = "删除自定义伴侣（级联清理对话、消息、收藏、知识库与向量）")
     public Result<Void> deleteCompanion(
             Authentication authentication,
-            @PathVariable String id
+            @PathVariable String id,
+            jakarta.servlet.http.HttpServletRequest request
     ) {
         String userId = (String) authentication.getPrincipal();
-        companionService.deleteCompanion(userId, id);
+        companionService.deleteCompanion(userId, id, request.getHeader(HttpHeaders.AUTHORIZATION));
         return Result.success("删除成功", null);
     }
 

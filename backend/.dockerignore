@@ -1,0 +1,26 @@
+# 构建上下文排除项：镜像里不能有 .env / 本地库 / 缓存
+.env
+.env.*
+!.env.example
+
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# 运行时数据（由 compose 挂卷，不进镜像）
+chroma_db/
+*.db
+*.db-journal
+
+# 开发期资产
+tests/
+logs/
+*.log
+.git/
+.gitignore
+Dockerfile
+.dockerignore
+README.md

@@ -157,7 +157,8 @@ public class AuthServiceImpl implements AuthService {
                 user.getId(),
                 user.getEmail(),
                 user.getName(),
-                user.getAvatar()
+                user.getAvatar(),
+                user.getCreatedAt()
         );
 
         return new AuthResponse(accessToken, refreshToken, "bearer", userInfo);

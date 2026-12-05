@@ -23,5 +23,5 @@ public interface CompanionService {
      * <p>不删的：用户级记忆/情绪（user_memories/user_moods 无 companion_id 列）、uploads/ 下的头像文件
      * （统一由 T-3 二期定时回收）。</p>
      */
-    void deleteCompanion(String userId, String companionId);
+    void deleteCompanion(String userId, String companionId, String authorization);
 }

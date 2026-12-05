@@ -39,3 +39,64 @@ CREATE TABLE IF NOT EXISTS note (
 --   用 --force 继续执行即可；见文件头说明。
 ALTER TABLE note ADD COLUMN conversation_id VARCHAR(36) NULL AFTER companion_id;
 ALTER TABLE note MODIFY COLUMN companion_id VARCHAR(36) NULL;
+
+-- ============================================================
+-- 2026-12-05：上传图片 URL 去主机名（同源反代改造）
+--
+-- 背景：app.upload.base-url 从 http://localhost:8081 改为空串，
+--       新写入的图片地址一律是相对路径 /uploads/yyyy-MM/xxx.jpg，
+--       浏览器按当前 origin 解析，因此本机 / 局域网 / 公网都不用改配置重打包。
+--       历史数据里的绝对地址必须一并清掉，否则换域名访问时图片会指向
+--       访问者自己的本机（localhost），直接破图。
+--
+-- 影响面：message.images（JSON 数组字符串）、companion.avatar、`user`.avatar。
+-- 处理：只剥 http://localhost:8081 / http://localhost:8080 / http://127.0.0.1:8081
+--       这几种历史开发地址，外部 CDN 地址（dicebear 等）不受影响。
+--
+-- 用法：mysql -uroot -p ai_companion < migration.sql --force
+--   （--force 是因为前面几条 ALTER 在已升级的库上会报 1060，见文件头说明）
+--   重复执行安全：REPLACE 找不到匹配串时返回原值，不影响行数统计口径。
+-- ============================================================
+
+UPDATE message
+   SET images = REPLACE(images, 'http://localhost:8081', '')
+ WHERE images LIKE '%http://localhost:8081%';
+
+UPDATE message
+   SET images = REPLACE(images, 'http://localhost:8080', '')
+ WHERE images LIKE '%http://localhost:8080%';
+
+UPDATE message
+   SET images = REPLACE(images, 'http://127.0.0.1:8081', '')
+ WHERE images LIKE '%http://127.0.0.1:8081%';
+
+UPDATE companion
+   SET avatar = REPLACE(avatar, 'http://localhost:8081', '')
+ WHERE avatar LIKE '%http://localhost:8081%';
+
+UPDATE companion
+   SET avatar = REPLACE(avatar, 'http://localhost:8080', '')
+ WHERE avatar LIKE '%http://localhost:8080%';
+
+UPDATE companion
+   SET avatar = REPLACE(avatar, 'http://127.0.0.1:8081', '')
+ WHERE avatar LIKE '%http://127.0.0.1:8081%';
+
+-- user 是 MySQL 保留字，必须加反引号
+UPDATE `user`
+   SET avatar = REPLACE(avatar, 'http://localhost:8081', '')
+ WHERE avatar LIKE '%http://localhost:8081%';
+
+UPDATE `user`
+   SET avatar = REPLACE(avatar, 'http://localhost:8080', '')
+ WHERE avatar LIKE '%http://localhost:8080%';
+
+UPDATE `user`
+   SET avatar = REPLACE(avatar, 'http://127.0.0.1:8081', '')
+ WHERE avatar LIKE '%http://127.0.0.1:8081%';
+
+-- 验收：三条都应返回 0
+SELECT
+  (SELECT COUNT(*) FROM message   WHERE images LIKE '%localhost:808%') AS msg_left,
+  (SELECT COUNT(*) FROM companion WHERE avatar  LIKE '%localhost:808%') AS companion_left,
+  (SELECT COUNT(*) FROM `user`    WHERE avatar  LIKE '%localhost:808%') AS user_left;

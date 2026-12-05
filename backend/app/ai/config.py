@@ -34,10 +34,24 @@ class LLMConfig:
 
     # ── RAG 知识库服务（8002） ──
     RAG_SERVICE_URL: str = "http://localhost:8002"
-    RAG_TIMEOUT: int = 3  # 秒
+    # 20s：8002 dense-only 冷启动首次检索实测 11.7~16.4s（embedding 首次连智谱），
+    # 暖态 0.2~0.9s。此处原为 3s，导致聊天链路大部分检索超时后静默回落本地兜底，
+    # 模型根本拿不到规则——这是「召回触发不稳定」的真实主因之一（2026-12-03 实测）。
+    RAG_TIMEOUT: int = 20  # 秒
     # 单次检索召回块数。默认 8：E-2 实测原话与 Agent 改写变体最远排到第 8 名，
-    # topK=4 会漏掉 08-preferences（详见 docs/E-2检索召回修复验收报告.md）。
+    # topK=4 会漏掉 08-preferences（实测原话与改写变体最远排到第 8 名）。
     RAG_TOP_K: int = 8
+    # 强约束注入：不再依赖模型「自己决定调用 search_knowledge」。
+    # 每轮对话前用用户问题预检索一次，把规则作为硬性约束拼进 system prompt。
+    # 关闭后退回纯工具模式（模型自主决定是否检索）。
+    RAG_PREFETCH_ENABLED: bool = True
+    # 预检索块数：比工具模式略小，避免每轮塞满上下文；规则类文档小节已在
+    # 切片阶段合并，6 块足以覆盖「基调 + 规则 + 禁止项 + 场景话术」。
+    RAG_PREFETCH_TOP_K: int = 6
+    # 注入正文上限（字符）。超出按召回顺序截断，并在末尾标注还有多少条。
+    RAG_PREFETCH_MAX_CHARS: int = 2500
+    # 预检索结果的进程内缓存秒数（同一问题重复提问时省掉一次 embedding）。
+    RAG_PREFETCH_CACHE_TTL: int = 300
     # 服务间共享密钥：与 8002 的 SERVICE_TOKEN 同值，随 /retrieve 以
     # X-Service-Token 头发送。留空则不发送（8002 侧也未配置时不校验）。
     SERVICE_TOKEN: str = ""
@@ -88,6 +102,25 @@ class LLMConfig:
                 self.RAG_TOP_K = max(1, min(20, int(_os.getenv("RAG_TOP_K"))))
             except ValueError:
                 self.RAG_TOP_K = 8
+        if _os.getenv("RAG_PREFETCH_ENABLED"):
+            self.RAG_PREFETCH_ENABLED = _os.getenv("RAG_PREFETCH_ENABLED").strip().lower() in (
+                "1", "true", "yes", "on",
+            )
+        if _os.getenv("RAG_PREFETCH_TOP_K"):
+            try:
+                self.RAG_PREFETCH_TOP_K = max(1, min(20, int(_os.getenv("RAG_PREFETCH_TOP_K"))))
+            except ValueError:
+                self.RAG_PREFETCH_TOP_K = 6
+        if _os.getenv("RAG_PREFETCH_MAX_CHARS"):
+            try:
+                self.RAG_PREFETCH_MAX_CHARS = max(500, int(_os.getenv("RAG_PREFETCH_MAX_CHARS")))
+            except ValueError:
+                self.RAG_PREFETCH_MAX_CHARS = 2500
+        if _os.getenv("RAG_PREFETCH_CACHE_TTL"):
+            try:
+                self.RAG_PREFETCH_CACHE_TTL = max(0, int(_os.getenv("RAG_PREFETCH_CACHE_TTL")))
+            except ValueError:
+                self.RAG_PREFETCH_CACHE_TTL = 300
         if not str(self.SERVICE_TOKEN or "").strip():
             self.SERVICE_TOKEN = _os.getenv("SERVICE_TOKEN", "").strip()
 

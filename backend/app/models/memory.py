@@ -12,6 +12,7 @@ class UserMemory(Base):
     
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     user_id = Column(String(50), nullable=False, index=True)
+    companion_id = Column(String(36), nullable=True)
     memory_type = Column(String(50), nullable=False)  # preference, fact, birthday等
     keyword = Column(String(100), nullable=False)  # 搜索关键词
     content = Column(Text, nullable=False)  # 记忆内容
@@ -20,6 +21,7 @@ class UserMemory(Base):
     
     __table_args__ = (
         Index("idx_user_memory_type", "user_id", "memory_type"),
+        Index("idx_user_memory_companion", "user_id", "companion_id"),
     )
 
 

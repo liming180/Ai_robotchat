@@ -38,14 +38,15 @@ def test_remote_returns_chunks():
         "success": True,
         "data": {
             "chunks": [
-                {"content": " 用户喜欢猫 ", "score": 0.9},
-                {"content": "用户住在北京", "score": 0.8},
+                {"content": " 用户喜欢猫 ", "score": 0.9, "documentTitle": "偏好"},
+                {"content": "用户住在北京", "score": 0.8, "documentTitle": "偏好"},
             ]
         }
     })
     with patch("requests.post", return_value=resp):
         result = _search_knowledge_remote("comp-1", "宠物", CONFIG)
-    assert result == "用户喜欢猫\n用户住在北京"
+    # 检索结果带来源标注，便于模型区分碎片所属文档/小节。
+    assert result == "[偏好]\n用户喜欢猫\n\n[偏好]\n用户住在北京"
 
 
 # ── 8002 正常返回空 chunks → 不回落 ──

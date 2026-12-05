@@ -115,7 +115,11 @@ def test_tab_indented_child_follows_parent():
 # ---------- _chunk 级：0/1 列表项与改动前逐字节等价 ----------
 
 def test_chunk_without_multi_items_is_identical_to_plain_splitter():
-    """无列表项或只有一个列表项时，_chunk 必须与直接跑 splitter 完全一致。"""
+    """无列表项或只有一个列表项时，_chunk 的切分边界必须与 splitter 完全一致。
+
+    2026-12-03 起每块多一个 context（文档›小节）字段，用于给向量文本加
+    上下文前缀；content / title 边界不变，故这里只比对切分结果。
+    """
     from types import SimpleNamespace
     from langchain_text_splitters import RecursiveCharacterTextSplitter
     from app.parsers import ParsedItem
@@ -128,9 +132,25 @@ def test_chunk_without_multi_items_is_identical_to_plain_splitter():
     )
     for content in ("第一段。\n\n第二段。", "只有一条\n- 唯一要点\n后续说明"):
         item = ParsedItem(title="t", content=content)
-        expected = [{"title": "t", "content": p.strip(), "item_meta": {}}
-                    for p in splitter.split_text(content) if p.strip()]
-        assert _chunk([item], coll) == expected
+        expected = [p.strip() for p in splitter.split_text(content) if p.strip()]
+        actual = _chunk([item], coll)
+        assert [c["content"] for c in actual] == expected
+        assert all(c["title"] == "t" for c in actual)
+        # 文档标题与小节标题相同时，context 只保留一次，避免重复前缀。
+        assert all(c["context"] == "t" for c in actual)
+
+
+def test_chunk_context_includes_document_and_section():
+    """文档标题与小节标题不同时，context 必须是「文档 › 小节」。"""
+    from types import SimpleNamespace
+    from app.parsers import ParsedItem
+    from app.workers.ingest import _chunk
+
+    coll = SimpleNamespace(chunk_size=500, chunk_overlap=50)
+    item = ParsedItem(title="禁止的说话方式", content="- 不要空洞鸡汤")
+    chunks = _chunk([item], coll, doc_title="说话风格设定")
+    assert len(chunks) == 1
+    assert chunks[0]["context"] == "说话风格设定 › 禁止的说话方式"
 
 
 # ---------- 真实 fixture 回归 ----------

@@ -51,6 +51,9 @@ def _search_knowledge_remote(companion_id: str, query: str, config) -> Optional[
         headers["X-Service-Token"] = service_token
 
     top_k = int(getattr(config, "RAG_TOP_K", 8) or 8)
+    # 检索侧可观测：记录是否命中、命中数与耗时，便于区分「没触发工具」与「触发但没召回」。
+    import time as _time
+    _started = _time.perf_counter()
     resp = requests.post(
         config.RAG_SERVICE_URL + "/api/v1/kb/retrieve",
         json={"companionId": companion_id, "query": query, "topK": top_k},
@@ -68,9 +71,23 @@ def _search_knowledge_remote(companion_id: str, query: str, config) -> Optional[
 
     data = resp.json().get("data", {})
     chunks = data.get("chunks", [])
+    elapsed_ms = int((_time.perf_counter() - _started) * 1000)
+    print(
+        f"[tool] search_knowledge remote status={resp.status_code} "
+        f"chunks={len(chunks)} elapsedMs={elapsed_ms} companion={companion_id}",
+        flush=True,
+    )
     if not chunks:
         return "知识库中没有找到相关内容。"
-    return "\n".join(c["content"].strip() for c in chunks if c.get("content", "").strip())
+    # 带来源标注，让模型知道每条规则属于哪个文档/小节，减少把碎片当完整规则。
+    parts = []
+    for c in chunks:
+        content = (c.get("content") or "").strip()
+        if not content:
+            continue
+        title = (c.get("documentTitle") or "").strip()
+        parts.append(f"[{title}]\n{content}" if title else content)
+    return "\n\n".join(parts) if parts else "知识库中没有找到相关内容。"
 
 
 class NaturalLanguageOutputParser:
@@ -143,22 +160,33 @@ class LangChainGLMClient:
         self.agent = self._build_agent(self.tools)
         print("[LangChain] Agent ready, tools: " + str([t.name for t in self.tools]))
 
-    def _build_agent(self, tools: List[Any], person_section: str = ""):
+    def _build_agent(self, tools: List[Any], person_section: str = "", rules_block: str = ""):
         """用指定工具集构建 Agent（每次调用都是纯内存操作，开销 <1ms）。
 
         person_section：伴侣自定义 systemPrompt。为空时输出与历史完全一致。
+        rules_block：预检索到的知识库硬性约束；为空串时不改变 prompt 结构。
         """
+        system_prompt = build_system_prompt(person_section=person_section)
+        if rules_block:
+            system_prompt = system_prompt + rules_block
         return create_agent(
             model=self.llm,
             tools=tools,
-            system_prompt=build_system_prompt(person_section=person_section),
+            system_prompt=system_prompt,
         )
 
-    def _init_tools(self, companion_id: Optional[str] = None) -> List[Any]:
-        """初始化全部工具（Function Calling）。
+    def _init_tools(
+        self, user_id: Optional[str] = None, companion_id: Optional[str] = None,
+        knowledge_prefetched: bool = False,
+    ) -> List[Any]:
+        """Initialize tools with server-side identity bound in closures.
 
-        Args:
-            companion_id: 伴侣 ID，传入时 search_knowledge 闭包会优先调 8002 RAG 服务。
+        ``user_id`` and ``companion_id`` never enter an LLM tool schema. Anonymous
+        calls retain chat and knowledge tools, while personal tools are no-ops.
+
+        ``knowledge_prefetched=True`` 表示本轮规则已经由服务端预检索并注入
+        system prompt；此时 ``search_knowledge`` 的语义改成「查更多细节」，
+        并在描述中告知模型规则已在上下文中，避免它重复检索同一问题。
         """
         tools: List[Any] = []
 
@@ -174,21 +202,17 @@ class LangChainGLMClient:
                 print("[LangChain] web_search init failed: " + str(e))
 
         @tool
-        def search_user_memory(user_id: str, keyword: str) -> str:
-            """查询关于某个用户的记忆（数据库 + RAG 知识库双路检索）。
+        def search_user_memory(keyword: str) -> str:
+            """查询当前登录用户的记忆（数据库 + RAG 知识库双路检索）。
 
             当用户询问"我之前说过什么""我的偏好/生日/习惯"等与用户个人历史相关的问题时使用。
 
             Args:
-                user_id: 用户ID
                 keyword: 检索关键词
-
-            Returns:
-                多条记忆内容拼接；无记忆时返回提示语
             """
-            # P4-4 工具选择验收需要可观测的调用痕迹；App logger 默认 WARNING 级，
-            # 这里沿用本文件既有 print 口径写 stdout（logs/ai-5000.out.log）。
-            print("[tool] search_user_memory user_id=" + str(user_id) + " keyword=" + str(keyword), flush=True)
+            if not user_id:
+                return "当前为匿名聊天，个人记忆工具不可用。"
+            print("[tool] search_user_memory keyword=" + str(keyword), flush=True)
             results: List[str] = []
 
             try:
@@ -197,7 +221,7 @@ class LangChainGLMClient:
 
                 if SessionLocal is not None:
                     with SessionLocal() as db:
-                        memories = MemoryService(db).search_user_memory(user_id, keyword)
+                        memories = MemoryService(db).search_user_memory(user_id, keyword, companion_id=companion_id)
                         for m in memories or []:
                             results.append(str(m.keyword) + "：" + str(m.content))
             except Exception as e:
@@ -222,18 +246,15 @@ class LangChainGLMClient:
         tools.append(search_user_memory)
 
         @tool
-        def get_mood_history(user_id: str, days: int = 7) -> str:
-            """查询用户最近的心情历史。
-
-            当用户询问"我最近心情怎么样""记录一下我的心情"等情绪相关话题时使用。
+        def get_mood_history(days: int = 7) -> str:
+            """查询当前登录用户最近的心情历史。
 
             Args:
-                user_id: 用户ID
                 days: 查询最近多少天，默认7天
-
-            Returns:
-                心情记录列表；无记录时返回提示语
             """
+            if not user_id:
+                return "当前为匿名聊天，心情历史工具不可用。"
+            days = max(1, min(days, 365))
             try:
                 from app.database import SessionLocal
                 from app.services.memory_service import MoodService
@@ -259,19 +280,19 @@ class LangChainGLMClient:
         tools.append(get_mood_history)
 
         @tool
-        def add_user_memory(user_id: str, memory_type: str, content: str) -> str:
-            """保存一条关于用户的记忆（双写：数据库 + RAG 知识库）。
-
-            当用户陈述值得长期记住的信息（生日、喜好、习惯、重要事件）时使用。
+        def add_user_memory(memory_type: str, content: str) -> str:
+            """保存一条当前登录用户的记忆（双写：数据库 + RAG 知识库）。
 
             Args:
-                user_id: 用户ID
                 memory_type: 记忆类型，如 fact / preference / birthday 等
                 content: 记忆内容
-
-            Returns:
-                保存结果反馈
             """
+            if not user_id:
+                return "当前为匿名聊天，个人记忆工具不可用，未保存任何内容。"
+            memory_type = (memory_type or "fact").strip()[:50]
+            content = (content or "").strip()
+            if not content:
+                return "记忆内容为空，未保存。"
             keyword = content[:20]
             ok_db = False
             ok_rag = False
@@ -288,6 +309,7 @@ class LangChainGLMClient:
                             memory_type=memory_type,
                             keyword=keyword,
                             content=content,
+                            companion_id=companion_id,
                         )
                         # 先落库拿到自增 id，再把它写进向量 metadata，
                         # 后续编辑/删除记忆时才能精确反查并清理对应向量
@@ -305,6 +327,7 @@ class LangChainGLMClient:
                         content=content,
                         memory_type=memory_type,
                         memory_id=memory_id,
+                        companion_id=companion_id,
                     )
                     ok_rag = True
             except Exception as e:
@@ -321,14 +344,16 @@ class LangChainGLMClient:
             """检索当前伴侣 / 项目专属知识库（RAG 检索增强）。
 
             使用场景（必须优先使用本工具）：
-            - 用户询问当前伴侣角色的喜好、设定、背景资料（如"小智喜欢吃什么""你的生日""你的设定"）
+            - 需要**本轮已注入规则之外**的更多细节（例如规则里只提到「有示例话术」，
+              用户要求把完整示例列出来）
             - 用户询问本项目 / 团队内部的规范、约定、参数、流程、文档内容
-              （如"我们的索引规范""联合索引包含哪些列""测试环境什么时候发布""这个项目怎么定的"）
-            - 任何答案取决于"我们这个项目内部怎么定的"而不是通用常识的问题
+              （如「我们的索引规范」「联合索引包含哪些列」「测试环境什么时候发布」）
 
             不要使用本工具的场景：
+            - 说话方式、语气、禁止行为等伴侣设定：这些每轮已自动检索并写入你的
+              系统提示「知识库硬性约束」，直接执行即可，不必重复查询
             - 查用户本人的记忆、聊天历史、个人偏好 → 用 search_user_memory
-            - 与项目内部约定无关的纯通用常识问题（如"什么是数据库索引"）
+            - 与项目内部约定无关的纯通用常识问题（如「什么是数据库索引」）
 
             Args:
                 query: 检索查询语句
@@ -346,8 +371,13 @@ class LangChainGLMClient:
                         return result
                 except Exception as e:
                     logger.warning("[search_knowledge] 8002 RAG 服务异常，回落本地: %s", e)
+            else:
+                # 无 companionId 时无法路由到伴侣知识库，明确告知而不是静默回落，
+                # 避免模型以为查过库、继续用通用知识冒充伴侣设定。
+                print("[tool] search_knowledge skipped: no companion_id", flush=True)
+                return "当前会话未绑定伴侣知识库，无法检索该伴侣的设定。"
 
-            # 本地 RAG 兜底
+            # 本地 RAG 兜底（仅在有 companionId 且 8002 异常时进入）
             try:
                 from app.ai.rag import get_rag_store
                 store = get_rag_store()
@@ -387,9 +417,6 @@ class LangChainGLMClient:
                 messages.append(AIMessage(content=content))
 
         text = user_input
-        if user_id:
-            text = "[用户ID: " + user_id + "]\n" + user_input
-
         messages.append(HumanMessage(content=text))
         return messages
 
@@ -419,25 +446,43 @@ class LangChainGLMClient:
         chat_history: Optional[List[Dict]] = None,
         personality: str = "温柔体贴",
         user_id: Optional[str] = None,
+        companion_id: Optional[str] = None,
         system_prompt: Optional[str] = None,
+        authorization: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """同步对话（含 Function Calling）"""
+        """同步对话（含 Function Calling + 知识库强约束预检索）"""
         try:
+            rules_block = ""
+            prefetched = None
+            if companion_id:
+                from app.ai.knowledge_prefetch import build_rules_block, prefetch_rules
+                prefetched = prefetch_rules(companion_id, user_input, self.config, authorization)
+                rules_block = build_rules_block(prefetched)
+
             agent = self.agent
-            if system_prompt:
-                agent = self._build_agent(self.tools, person_section=system_prompt)
-            messages = self._build_messages(user_input, chat_history, user_id)
+            if user_id or companion_id or system_prompt or rules_block:
+                tools = self._init_tools(
+                    user_id=user_id,
+                    companion_id=companion_id,
+                    knowledge_prefetched=prefetched is not None,
+                )
+                agent = self._build_agent(
+                    tools, person_section=system_prompt or "", rules_block=rules_block,
+                )
+            messages = self._build_messages(user_input, chat_history)
             result = agent.invoke({"messages": messages})
             content = self._extract_content(result)
             return {
                 "content": NaturalLanguageOutputParser.parse(content),
                 "model": self.config.MODEL,
+                "knowledgePrefetched": bool(prefetched and prefetched.get("chunks")),
             }
         except Exception as e:
             print("[chat] error: " + str(e))
             return {
                 "content": "抱歉，我这边出了点问题：" + str(e),
                 "model": self.config.MODEL,
+                "knowledgePrefetched": False,
             }
 
     async def chat_stream(
@@ -448,20 +493,39 @@ class LangChainGLMClient:
         user_id: Optional[str] = None,
         companion_id: Optional[str] = None,
         system_prompt: Optional[str] = None,
+        authorization: Optional[str] = None,
     ) -> AsyncGenerator[str, None]:
-        """流式对话（含 Function Calling）。
+        """流式对话（含 Function Calling + 知识库强约束预检索）。
 
         Agent 执行完整链路后一次性拿到结果，再按块切分模拟流式输出，
         对前端表现为逐段吐字。
 
-        有 companion_id 时构建带闭包的工具集 + agent（search_knowledge 优先调 8002），
-        有 system_prompt 时把伴侣人设注入 Agent；两者都为空时复用单例 agent。
+        有 companion_id 时：先用用户问题预检索知识库，把规则作为硬性约束
+        注入 system prompt（不依赖模型自己决定是否调工具），再构建 agent。
+        有 system_prompt 时把伴侣人设注入 Agent；全空时复用单例 agent。
         """
         try:
+            rules_block = ""
+            prefetched = None
+            if companion_id:
+                from app.ai.knowledge_prefetch import build_rules_block, prefetch_rules
+                # 预检索是同步 HTTP，放到线程池避免阻塞事件循环（同 rag.py 的口径）
+                import asyncio as _asyncio
+                prefetched = await _asyncio.to_thread(
+                    prefetch_rules, companion_id, user_input, self.config, authorization,
+                )
+                rules_block = build_rules_block(prefetched)
+
             agent = self.agent
-            if companion_id or system_prompt:
-                tools = self._init_tools(companion_id=companion_id)
-                agent = self._build_agent(tools, person_section=system_prompt or "")
+            if user_id or companion_id or system_prompt or rules_block:
+                tools = self._init_tools(
+                    user_id=user_id,
+                    companion_id=companion_id,
+                    knowledge_prefetched=prefetched is not None,
+                )
+                agent = self._build_agent(
+                    tools, person_section=system_prompt or "", rules_block=rules_block,
+                )
 
             messages = self._build_messages(user_input, chat_history, user_id)
             result = await agent.ainvoke({"messages": messages})

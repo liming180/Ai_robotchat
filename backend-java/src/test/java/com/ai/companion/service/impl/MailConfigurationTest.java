@@ -5,7 +5,7 @@ import org.springframework.boot.autoconfigure.mail.MailProperties;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.PropertySource;
-import org.springframework.core.env.StandardEnvironment;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.core.io.ClassPathResource;
 
 import java.io.IOException;
@@ -20,7 +20,7 @@ class MailConfigurationTest {
     void QQ邮箱465显式启用SSL且三项超时均为5000毫秒() throws IOException {
         List<PropertySource<?>> sources = new YamlPropertySourceLoader()
                 .load("application", new ClassPathResource("application.yml"));
-        StandardEnvironment environment = new StandardEnvironment();
+        MockEnvironment environment = new MockEnvironment();
         sources.forEach(source -> environment.getPropertySources().addLast(source));
 
         MailProperties properties = Binder.get(environment)

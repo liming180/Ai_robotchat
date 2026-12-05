@@ -12,17 +12,42 @@ import time
 import base64
 from datetime import datetime
 from typing import List, Optional, Dict, Any, AsyncGenerator
+from contextlib import asynccontextmanager
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy.exc import SQLAlchemyError
 
 # Load environment variables
 load_dotenv()
 
 # Import Performance Tracer
 from app.middleware.tracing import PerformanceTracer
+from app.core.security import (
+    legacy_chat_user_id,
+    optional_chat_user,
+    verify_jwt,
+    verify_secret_alignment,
+)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    fingerprint = verify_secret_alignment()
+    print(f"[BOOT] JWT secret fingerprint: {fingerprint}")
+    # Create/migrate only this service's database. SQLite legacy files get the
+    # nullable companion column automatically; MySQL receives no ALTER here.
+    from app.db_schema import init_schema
+    init_schema()
+    print("[BOOT] Database schema ready")
+    try:
+        yield
+    finally:
+        pass
+
+
 tracer = PerformanceTracer()
 
 # Redis session cache (in-memory fallback when Redis unavailable)
@@ -50,13 +75,16 @@ except Exception as e:
 app = FastAPI(
     title="AI Companion AI Service",
     description="AI Service for AI Companion Application",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan,
 )
+
+from app.config import settings
 
 # Add CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.cors_origins_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -222,12 +250,14 @@ class ChatMessage(BaseModel):
 
 
 class ChatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     systemPrompt: Optional[str] = None
     messages: List[ChatMessage] = []
     userMessage: str
     images: Optional[List[str]] = None  # base64 data URLs for current turn
-    userId: Optional[str] = None  # 用户ID，用于记忆查询
-    companionId: Optional[str] = None  # 伴侣ID，用于 RAG 知识库路由
+    userId: Optional[str] = Field(default=None, max_length=50)  # 仅 APP_DEBUG 聊天兼容；身份优先 JWT
+    companionId: Optional[str] = Field(default=None, min_length=1, max_length=36)  # 伴侣ID，用于 RAG 知识库路由
 
 
 class SuggestionsRequest(BaseModel):
@@ -568,7 +598,7 @@ async def chat_stream(request: ChatRequest):
 
 
 @app.post("/api/v1/ai/suggestions", tags=["AI"])
-async def get_suggestions(request: SuggestionsRequest):
+async def get_suggestions(request: SuggestionsRequest, user_id: str = Depends(verify_jwt)):
     """Generate context-aware quick-reply suggestions based on conversation history."""
     personality = _extract_personality(request.systemPrompt)
     default_suggestions = ["你好呀 👋", "今天过得怎么样？", "给我讲个笑话 😄", "陪我聊聊天"]
@@ -719,7 +749,11 @@ async def generate_avatar(request: AvatarRequest):
 # ── LangChain 增强接口 ──────────────────────────────────────────────
 
 @app.post("/api/v1/ai/chat/langchain", tags=["AI", "LangChain"])
-async def chat_langchain(request: ChatRequest):
+async def chat_langchain(
+    request: ChatRequest,
+    current_user: Optional[str] = Depends(optional_chat_user),
+    authorization: Optional[str] = Header(None),
+):
     """使用 LangChain + Function Calling 增强的聊天接口"""
     try:
         with tracer.measure("chat_langchain"):
@@ -757,13 +791,19 @@ async def chat_langchain(request: ChatRequest):
                         user_input=request.userMessage,
                         chat_history=history,
                         personality=personality,
-                        user_id=request.userId,
+                        user_id=current_user or legacy_chat_user_id(request.userId),
+                        companion_id=request.companionId,
                         system_prompt=request.systemPrompt,
+                        authorization=authorization,
                     )
                     return APIResponse(
                         success=True,
                         message="Chat generated successfully (LangChain)",
-                        data={"content": result["content"], "engine": "langchain"},
+                        data={
+                            "content": result["content"],
+                            "engine": "langchain",
+                            "knowledgePrefetched": bool(result.get("knowledgePrefetched")),
+                        },
                         timestamp=datetime.utcnow().isoformat(),
                     )
                 except Exception as e:
@@ -787,7 +827,11 @@ async def chat_langchain(request: ChatRequest):
 
 
 @app.post("/api/v1/ai/chat/langchain/stream", tags=["AI", "LangChain"], dependencies=[Depends(verify_service_token)])
-async def chat_langchain_stream(request: ChatRequest):
+async def chat_langchain_stream(
+    request: ChatRequest,
+    current_user: Optional[str] = Depends(optional_chat_user),
+    authorization: Optional[str] = Header(None),
+):
     """LangChain 流式接口 - 支持 Function Calling 的流式聊天"""
 
     async def generate():
@@ -824,9 +868,10 @@ async def chat_langchain_stream(request: ChatRequest):
                         user_input=request.userMessage,
                         chat_history=history,
                         personality=personality,
-                        user_id=request.userId,
+                        user_id=current_user or legacy_chat_user_id(request.userId),
                         companion_id=request.companionId,
                         system_prompt=request.systemPrompt,
+                        authorization=authorization,
                     ):
                         data = json.dumps({"delta": chunk, "done": False}, ensure_ascii=False)
                         yield f"data: {data}\n\n"
@@ -867,65 +912,98 @@ async def chat_langchain_stream(request: ChatRequest):
 
 # ── 记忆与心情管理接口 ──────────────────────────────────────────────
 
-class MemoryCreateRequest(BaseModel):
-    userId: str
-    memoryType: str = "fact"
-    keyword: Optional[str] = None
-    content: str
+class _StrictRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
-class MoodCreateRequest(BaseModel):
-    userId: str
-    mood: str
-    score: float = 5.0
-    note: Optional[str] = None
+class MemoryCreateRequest(_StrictRequest):
+    memoryType: str = Field(default="fact", min_length=1, max_length=50)
+    keyword: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    content: str = Field(min_length=1, max_length=10000)
+    companionId: Optional[str] = Field(default=None, min_length=1, max_length=36)
 
 
-class MemoryUpdateRequest(BaseModel):
-    """记忆更新请求。userId 必填用于归属校验；其余字段为 None 表示不修改。"""
-    userId: str
-    memoryType: Optional[str] = None
-    keyword: Optional[str] = None
-    content: Optional[str] = None
+    @field_validator("keyword")
+    @classmethod
+    def keyword_not_blank(cls, value):
+        if value is not None and not value:
+            raise ValueError("keyword 不能为空白")
+        return value
 
 
-@app.get("/api/v1/memory/{user_id}", tags=["Memory"])
-async def get_user_memory(user_id: str, keyword: Optional[str] = None):
-    """查询用户记忆"""
+class MoodCreateRequest(_StrictRequest):
+    mood: str = Field(min_length=1, max_length=50)
+    score: float = Field(default=5.0, ge=1, le=10)
+    note: Optional[str] = Field(default=None, max_length=2000)
+
+    @field_validator("note")
+    @classmethod
+    def note_not_blank(cls, value):
+        if value is not None and not value:
+            raise ValueError("note 不能为空白")
+        return value
+
+
+class MemoryUpdateRequest(_StrictRequest):
+    memoryType: Optional[str] = Field(default=None, min_length=1, max_length=50)
+    keyword: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    content: Optional[str] = Field(default=None, min_length=1, max_length=10000)
+    companionId: Optional[str] = Field(default=None, min_length=1, max_length=36)
+
+
+def _memory_data(memory) -> Dict[str, Any]:
+    return {
+        "id": memory.id,
+        "userId": memory.user_id,
+        "companionId": memory.companion_id,
+        "type": memory.memory_type,
+        "keyword": memory.keyword,
+        "content": memory.content,
+        "createdAt": memory.created_at.isoformat() if memory.created_at else None,
+    }
+
+
+def _mood_data(mood) -> Dict[str, Any]:
+    return {
+        "id": mood.id,
+        "userId": mood.user_id,
+        "mood": mood.mood,
+        "score": mood.score,
+        "note": mood.note,
+        "createdAt": mood.created_at.isoformat() if mood.created_at else None,
+    }
+
+
+@app.get("/api/v1/memory", tags=["Memory"])
+async def get_user_memory(
+    keyword: str = Query(default="", max_length=100),
+    companionId: Optional[str] = Query(default=None, min_length=1, max_length=36),
+    user_id: str = Depends(verify_jwt),
+):
+    """查询本人记忆；身份只来自 HS512 JWT。"""
+    from app.database import SessionLocal
+    from app.services.memory_service import MemoryService
+
+    if SessionLocal is None:
+        raise HTTPException(status_code=503, detail="数据库未配置或连接失败")
     try:
-        from app.database import SessionLocal
-        from app.services.memory_service import MemoryService
-
-        if SessionLocal is None:
-            raise HTTPException(status_code=503, detail="数据库未配置或连接失败")
-
         with SessionLocal() as db:
-            service = MemoryService(db)
-            memories = service.search_user_memory(user_id, keyword or "")
+            memories = MemoryService(db).search_user_memory(
+                user_id, keyword.strip(), companion_id=companionId
+            )
             return APIResponse(
                 success=True,
                 message="Memory retrieved",
-                data={
-                    "memories": [
-                        {
-                            "id": m.id,
-                            "userId": m.user_id,
-                            "type": m.memory_type,
-                            "keyword": m.keyword,
-                            "content": m.content,
-                            "createdAt": m.created_at.isoformat() if m.created_at else None,
-                        }
-                        for m in memories
-                    ]
-                },
+                data={"memories": [_memory_data(m) for m in memories]},
                 timestamp=datetime.utcnow().isoformat(),
             )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except SQLAlchemyError as e:
+        print(f"[memory] SQL query failed: {e}")
+        raise HTTPException(status_code=503, detail="记忆数据库暂不可用")
 
 
 @app.post("/api/v1/memory", tags=["Memory"])
-async def create_memory(request: MemoryCreateRequest):
+async def create_memory(request: MemoryCreateRequest, user_id: str = Depends(verify_jwt)):
     """添加用户记忆"""
     try:
         from app.database import SessionLocal
@@ -938,32 +1016,31 @@ async def create_memory(request: MemoryCreateRequest):
             service = MemoryService(db)
             keyword = request.keyword or (request.content[:20] if len(request.content) <= 20 else request.content[:20] + "...")
             memory = service.add_user_memory(
-                user_id=request.userId,
+                user_id=user_id,
                 memory_type=request.memoryType,
                 keyword=keyword,
                 content=request.content,
+                companion_id=request.companionId,
             )
             # 双写向量：与 LangChain 的 add_user_memory 工具保持同一口径。
             # 历史版本这里只写 SQLite，导致编辑/删除时的向量同步全是空转。
-            _sync_memory_vector_on_create(request.userId, memory.id, request.content, request.memoryType)
+            _sync_memory_vector_on_create(user_id, memory.id, request.content, request.memoryType, request.companionId)
             return APIResponse(
                 success=True,
                 message="Memory added",
-                data={
-                    "id": memory.id,
-                    "userId": memory.user_id,
-                    "type": memory.memory_type,
-                    "keyword": memory.keyword,
-                    "content": memory.content,
-                    "createdAt": memory.created_at.isoformat() if memory.created_at else None,
-                },
+                data=_memory_data(memory),
                 timestamp=datetime.utcnow().isoformat(),
             )
+    except HTTPException:
+        raise
+    except SQLAlchemyError as e:
+        print(f"[memory] SQL create failed: {e}")
+        raise HTTPException(status_code=503, detail="记忆数据库暂不可用")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 
-def _sync_memory_vector_on_create(user_id: str, memory_id: int, content: str, memory_type: str = "fact") -> None:
+def _sync_memory_vector_on_create(user_id: str, memory_id: int, content: str, memory_type: str = "fact", companion_id: Optional[str] = None) -> None:
     """新建记忆后写入向量。与新增的 SQLite 行同事务语义不同——Chroma 失败只 warning。
 
     写入 metadata 里带 memory_id，后续编辑/删除可按 id 精确清理。
@@ -973,13 +1050,13 @@ def _sync_memory_vector_on_create(user_id: str, memory_id: int, content: str, me
         store = get_rag_store()
         if store is None:
             return
-        store.add_memory(user_id=user_id, content=content, memory_type=memory_type, memory_id=memory_id)
+        store.add_memory(user_id=user_id, content=content, memory_type=memory_type, memory_id=memory_id, companion_id=companion_id)
     except Exception as e:
         print(f"[memory] 向量写入失败（不影响数据库结果）: {e}")
 
 
 def _sync_memory_vector_on_update(
-    user_id: str, memory_id: int, old_content: str, new_content: str, memory_type: str = "fact"
+    user_id: str, memory_id: int, old_content: str, new_content: str, memory_type: str = "fact", companion_id: Optional[str] = None
 ) -> None:
     """记忆内容变更后同步向量：删旧 + 写新（自愈：旧向量不存在也照写新向量）。
 
@@ -995,7 +1072,7 @@ def _sync_memory_vector_on_update(
             return
         store.delete_memory(user_id=user_id, memory_id=memory_id, content=old_content)
         store.add_memory(
-            user_id=user_id, content=new_content, memory_type=memory_type, memory_id=memory_id
+            user_id=user_id, content=new_content, memory_type=memory_type, memory_id=memory_id, companion_id=companion_id
         )
     except Exception as e:
         print(f"[memory] 向量同步失败（不影响数据库结果）: {e}")
@@ -1014,7 +1091,7 @@ def _sync_memory_vector_on_delete(user_id: str, memory_id: int, content: str) ->
 
 
 @app.put("/api/v1/memory/{memory_id}", tags=["Memory"])
-async def update_memory(memory_id: int, request: MemoryUpdateRequest):
+async def update_memory(memory_id: int, request: MemoryUpdateRequest, user_id: str = Depends(verify_jwt)):
     """编辑记忆。
 
     归属校验：userId 必须与记忆的 user_id 一致，否则按 404 处理（不区分「不存在」与「无权」，
@@ -1030,69 +1107,61 @@ async def update_memory(memory_id: int, request: MemoryUpdateRequest):
         with SessionLocal() as db:
             service = MemoryService(db)
             old = service.get_memory_by_id(memory_id)
-            if old is None or old.user_id != request.userId:
+            if old is None or old.user_id != user_id:
                 raise HTTPException(status_code=404, detail="记忆不存在")
 
             old_content = old.content
+            old_companion_id = old.companion_id
             memory = service.update_user_memory(
                 memory_id=memory_id,
-                user_id=request.userId,
+                user_id=user_id,
                 memory_type=request.memoryType,
                 keyword=request.keyword,
                 content=request.content,
+                companion_id=request.companionId,
             )
             if memory is None:
                 raise HTTPException(status_code=404, detail="记忆不存在")
 
-            # 只有内容真变了才动向量；改分类不用重建
-            content_changed = old_content != memory.content
-            if content_changed:
+            # 内容或伴侣归属变化都要重建向量，避免 metadata 保留旧 companionId。
+            if old_content != memory.content or old_companion_id != memory.companion_id:
                 _sync_memory_vector_on_update(
-                    request.userId, memory_id, old_content, memory.content, memory.memory_type
+                    user_id, memory_id, old_content, memory.content, memory.memory_type, memory.companion_id
                 )
 
             return APIResponse(
                 success=True,
                 message="Memory updated",
-                data={
-                    "id": memory.id,
-                    "userId": memory.user_id,
-                    "type": memory.memory_type,
-                    "keyword": memory.keyword,
-                    "content": memory.content,
-                    "createdAt": memory.created_at.isoformat() if memory.created_at else None,
-                },
+                data=_memory_data(memory),
                 timestamp=datetime.utcnow().isoformat(),
             )
     except HTTPException:
         raise
+    except SQLAlchemyError as e:
+        print(f"[memory] SQL update failed: {e}")
+        raise HTTPException(status_code=503, detail="记忆数据库暂不可用")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.delete("/api/v1/memory/{memory_id}", tags=["Memory"])
-async def delete_memory(memory_id: int, userId: str):
-    """删除记忆。userId 走 query 参数（DELETE 不带 body 更符合规范）。"""
+async def delete_memory(memory_id: int, user_id: str = Depends(verify_jwt)):
+    """删除本人记忆；不存在和越权均返回 404。"""
+    from app.database import SessionLocal
+    from app.services.memory_service import MemoryService
+
+    if SessionLocal is None:
+        raise HTTPException(status_code=503, detail="数据库未配置或连接失败")
     try:
-        from app.database import SessionLocal
-        from app.services.memory_service import MemoryService
-
-        if SessionLocal is None:
-            raise HTTPException(status_code=503, detail="数据库未配置或连接失败")
-
         with SessionLocal() as db:
             service = MemoryService(db)
             old = service.get_memory_by_id(memory_id)
-            if old is None or old.user_id != userId:
+            if old is None or old.user_id != user_id:
                 raise HTTPException(status_code=404, detail="记忆不存在")
-
             old_content = old.content
-            deleted = service.delete_user_memory(memory_id=memory_id, user_id=userId)
-            if not deleted:
+            if not service.delete_user_memory(memory_id=memory_id, user_id=user_id):
                 raise HTTPException(status_code=404, detail="记忆不存在")
-
-            _sync_memory_vector_on_delete(userId, memory_id, old_content)
-
+            _sync_memory_vector_on_delete(user_id, memory_id, old_content)
             return APIResponse(
                 success=True,
                 message="Memory deleted",
@@ -1101,59 +1170,48 @@ async def delete_memory(memory_id: int, userId: str):
             )
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except SQLAlchemyError as e:
+        print(f"[memory] SQL delete failed: {e}")
+        raise HTTPException(status_code=503, detail="记忆数据库暂不可用")
 
 
-@app.get("/api/v1/mood/{user_id}", tags=["Mood"])
-async def get_user_mood(user_id: str, days: int = 7):
-    """查询用户心情历史"""
+@app.get("/api/v1/mood", tags=["Mood"])
+async def get_user_mood(
+    days: int = Query(default=7, ge=1, le=365),
+    user_id: str = Depends(verify_jwt),
+):
+    """查询本人心情历史。"""
+    from app.database import SessionLocal
+    from app.services.memory_service import MoodService
+
+    if SessionLocal is None:
+        raise HTTPException(status_code=503, detail="数据库未配置或连接失败")
     try:
-        from app.database import SessionLocal
-        from app.services.memory_service import MoodService
-
-        if SessionLocal is None:
-            raise HTTPException(status_code=503, detail="数据库未配置或连接失败")
-
         with SessionLocal() as db:
-            service = MoodService(db)
-            moods = service.get_mood_history(user_id, days)
+            moods = MoodService(db).get_mood_history(user_id, days)
             return APIResponse(
                 success=True,
                 message="Mood history retrieved",
-                data={
-                    "moods": [
-                        {
-                            "id": m.id,
-                            "userId": m.user_id,
-                            "mood": m.mood,
-                            "score": m.score,
-                            "note": m.note,
-                            "createdAt": m.created_at.isoformat() if m.created_at else None,
-                        }
-                        for m in moods
-                    ]
-                },
+                data={"moods": [_mood_data(m) for m in moods]},
                 timestamp=datetime.utcnow().isoformat(),
             )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except SQLAlchemyError as e:
+        print(f"[mood] SQL query failed: {e}")
+        raise HTTPException(status_code=503, detail="情绪数据库暂不可用")
 
 
 @app.post("/api/v1/mood", tags=["Mood"])
-async def create_mood(request: MoodCreateRequest):
-    """记录用户心情"""
+async def create_mood(request: MoodCreateRequest, user_id: str = Depends(verify_jwt)):
+    """记录本人心情。"""
+    from app.database import SessionLocal
+    from app.services.memory_service import MoodService
+
+    if SessionLocal is None:
+        raise HTTPException(status_code=503, detail="数据库未配置或连接失败")
     try:
-        from app.database import SessionLocal
-        from app.services.memory_service import MoodService
-
-        if SessionLocal is None:
-            raise HTTPException(status_code=503, detail="数据库未配置或连接失败")
-
         with SessionLocal() as db:
-            service = MoodService(db)
-            mood = service.add_user_mood(
-                user_id=request.userId,
+            mood = MoodService(db).add_user_mood(
+                user_id=user_id,
                 mood=request.mood,
                 score=request.score,
                 note=request.note,
@@ -1161,18 +1219,80 @@ async def create_mood(request: MoodCreateRequest):
             return APIResponse(
                 success=True,
                 message="Mood recorded",
-                data={
-                    "id": mood.id,
-                    "userId": mood.user_id,
-                    "mood": mood.mood,
-                    "score": mood.score,
-                    "note": mood.note,
-                    "createdAt": mood.created_at.isoformat() if mood.created_at else None,
-                },
+                data=_mood_data(mood),
                 timestamp=datetime.utcnow().isoformat(),
             )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except SQLAlchemyError as e:
+        print(f"[mood] SQL create failed: {e}")
+        raise HTTPException(status_code=503, detail="情绪数据库暂不可用")
+
+
+@app.delete("/api/v1/mood/{mood_id}", tags=["Mood"])
+async def delete_mood(mood_id: int, user_id: str = Depends(verify_jwt)):
+    """按 id + token 用户删除；不存在或越权均为 404。"""
+    from app.database import SessionLocal
+    from app.services.memory_service import MoodService
+
+    if SessionLocal is None:
+        raise HTTPException(status_code=503, detail="数据库未配置或连接失败")
+    try:
+        with SessionLocal() as db:
+            if not MoodService(db).delete_user_mood(mood_id, user_id):
+                raise HTTPException(status_code=404, detail="心情记录不存在")
+            return APIResponse(
+                success=True,
+                message="Mood deleted",
+                data={"id": mood_id},
+                timestamp=datetime.utcnow().isoformat(),
+            )
+    except HTTPException:
+        raise
+    except SQLAlchemyError as e:
+        print(f"[mood] SQL delete failed: {e}")
+        raise HTTPException(status_code=503, detail="情绪数据库暂不可用")
+
+
+@app.get("/api/v1/activities", tags=["Activity"])
+async def get_activities(
+    days: int = Query(default=7, ge=1, le=365),
+    limit: int = Query(default=10, ge=1, le=100),
+    user_id: str = Depends(verify_jwt),
+):
+    """Return this user's recent memory/mood timeline, newest first."""
+    from app.database import SessionLocal
+    from app.services.memory_service import MemoryService, MoodService
+
+    if SessionLocal is None:
+        raise HTTPException(status_code=503, detail="数据库未配置或连接失败")
+    try:
+        with SessionLocal() as db:
+            memories = MemoryService(db).recent_activity(user_id, days)
+            moods = MoodService(db).recent_activity(user_id, days)
+            items = [
+                {
+                    "kind": "记忆",
+                    "text": f"{m.keyword}：{m.content}" if m.keyword else m.content,
+                    "createdAt": m.created_at.isoformat() if m.created_at else None,
+                }
+                for m in memories
+            ] + [
+                {
+                    "kind": "情绪",
+                    "text": f"{m.mood}（{m.score:g}分）" + (f"：{m.note}" if m.note else ""),
+                    "createdAt": m.created_at.isoformat() if m.created_at else None,
+                }
+                for m in moods
+            ]
+            items.sort(key=lambda item: item["createdAt"] or "", reverse=True)
+            return APIResponse(
+                success=True,
+                message="Activities retrieved",
+                data={"items": items[:limit]},
+                timestamp=datetime.utcnow().isoformat(),
+            )
+    except SQLAlchemyError as e:
+        print(f"[activities] SQL query failed: {e}")
+        raise HTTPException(status_code=503, detail="动态数据库暂不可用")
 
 
 if __name__ == "__main__":

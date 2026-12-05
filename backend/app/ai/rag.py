@@ -228,6 +228,7 @@ class RAGStore:
         content: str,
         memory_type: str = "fact",
         memory_id: Optional[int] = None,
+        companion_id: Optional[str] = None,
     ) -> int:
         """写入用户记忆（带 user_id 元数据）。
 
@@ -242,6 +243,8 @@ class RAGStore:
         }
         if memory_id is not None:
             meta["memory_id"] = memory_id
+        if companion_id:
+            meta["companion_id"] = companion_id
 
         ids = [f"mem_{memory_id}"] if memory_id is not None else None
         return self.add_texts([content], metadatas=[meta], ids=ids)
@@ -251,6 +254,7 @@ class RAGStore:
         user_id: str,
         memory_id: Optional[int] = None,
         content: Optional[str] = None,
+        companion_id: Optional[str] = None,
     ) -> int:
         """删除某条用户记忆对应的向量，返回删除的分块数。失败不抛异常，返回 0。
 
@@ -289,6 +293,7 @@ class RAGStore:
             if not (
                 d.metadata.get("source") == "memory"
                 and d.metadata.get("user_id") == user_id
+                and (companion_id is None or d.metadata.get("companion_id") == companion_id)
                 and (memory_id is None or d.metadata.get("memory_id") == memory_id)
                 and (content is None or d.page_content == content)
             )

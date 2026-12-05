@@ -1,0 +1,30 @@
+# 构建上下文排除项：镜像里不能有 .env / 上传文件 / 向量库 / 缓存
+.env
+.env.*
+!.env.example
+
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# 运行时数据（由 compose 挂卷，不进镜像）
+storage/uploads/
+storage/chroma_db/
+*.db
+*.db-journal
+
+# 开发期资产
+tests/
+scripts/
+logs/
+*.log
+.git/
+.gitignore
+Dockerfile
+.dockerignore
+README.md
+TEST_MILVUS.md
+bash.exe.stackdump

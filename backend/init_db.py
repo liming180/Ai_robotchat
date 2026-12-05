@@ -11,7 +11,7 @@ from app.models.memory import UserMemory, UserMood  # noqa: F401
 
 
 def init_database():
-    """创建所有表（逐表创建，单表失败不中断其余表）"""
+    """创建所有表，并对既有 SQLite 执行幂等轻量迁移。"""
     print("正在初始化数据库...")
 
     if engine is None:
@@ -22,20 +22,13 @@ def init_database():
         return
 
     from sqlalchemy import inspect
-    skipped = []
-    created = []
-    for table_name, table_obj in Base.metadata.tables.items():
-        try:
-            table_obj.create(bind=engine, checkfirst=True)
-            created.append(table_name)
-        except Exception as e:
-            skipped.append((table_name, str(e).splitlines()[0]))
-
-    print(f"成功创建的表: {created}")
-    if skipped:
-        print("[WARNING] 以下表创建失败（不影响其余表）:")
-        for name, err in skipped:
-            print(f"  - {name}: {err}")
+    from app.db_schema import init_schema
+    try:
+        init_schema()
+        print("成功创建/检查全部业务表；SQLite companion_id 迁移已完成（如有需要）。")
+    except Exception as e:
+        print(f"[ERROR] 数据库初始化/迁移失败: {e}")
+        raise
 
     inspector = inspect(engine)
     print(f"数据库现有表: {inspector.get_table_names()}")

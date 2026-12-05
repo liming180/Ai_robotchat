@@ -61,8 +61,8 @@ class Settings(BaseSettings):
     # ---- Embedding ----
     # Chroma 旧后端：本地哈希向量（256 维）
     # 默认值对应当前 Milvus 后端；Chroma 回退时由 CollectionService 固定写旧配置。
-    embedding_model: str = "embedding-3"
-    embedding_dim: int = 2048
+    embedding_model: str = "BAAI/bge-m3"
+    embedding_dim: int = 1024
 
     # ---- 上传 ----
     upload_dir: str = "./storage/uploads"
@@ -74,8 +74,8 @@ class Settings(BaseSettings):
     default_chunk_overlap: int = 50
 
     # ---- 检索 ----
-    # 默认 8：E-2 实测原话与 Agent 改写变体在 topK=4 下最远排到第 8 名
-    # （详见 docs/E-2检索召回修复验收报告.md）。单次返回 8 块，dense 下无 rerank 超时风险。
+    # 默认 8：实测原话与 Agent 改写变体在 topK=4 下最远排到第 8 名。
+    # 单次返回 8 块，dense 下无 rerank 超时风险。
     retrieve_top_k: int = 8
     retrieve_score_threshold: float = 0.0
 

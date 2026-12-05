@@ -1,4 +1,9 @@
-"""Tests for prompt builders (system prompt + avatar prompt)."""
+"""Tests for prompt builders (system prompt + avatar prompt).
+
+2026-12-03 指令侧修复：知识库规则改为服务端每轮预检索注入「知识库硬性约束」，
+prompt 不再要求模型自行判断「是否查库」，改为末位「表达约束」强制服从。
+因此原先锁死「必须先查知识库」措辞的断言同步更新为锁死新契约。
+"""
 import pathlib
 
 from app.ai.prompts import build_system_prompt, build_avatar_prompt
@@ -11,9 +16,7 @@ FIXTURES = pathlib.Path(__file__).resolve().parent / "fixtures"
 def test_system_prompt_default_output_is_byte_identical():
     """空 person_section 时，输出必须与当前黄金基线逐字一致。
 
-    基线 2026-11-23 重新生成（规则 3 增「你的设定/按你的设定」判据）。
-    与接入前的差异仅来自规则 3 增补，接线逻辑不改变空值路径。
-    len=1127 字符，sha256=a4f8a609...
+    基线 2026-12-03 重新生成（指令侧修复：工具规则收窄 + 末尾表达约束层）。
     """
     golden = (FIXTURES / "default_system_prompt.txt").read_text(encoding="utf-8")
     assert build_system_prompt() == golden
@@ -30,21 +33,38 @@ def test_person_section_suppresses_default_persona_sentence():
 
 
 def test_person_section_keeps_tool_and_anti_fabrication_rules():
-    """插槽不得挤掉工具规则与防编造规则，且声明规则优先。"""
+    """插槽不得挤掉工具规则与防编造要求。"""
     prompt = build_system_prompt(person_section="你是一个叫小暖的温柔伴侣。")
-    assert "知识库查询（search_knowledge）" in prompt
-    assert "知识库里没有找到相关内容" in prompt
-    assert "以工具规则为准" in prompt
-    assert "避免编造" in prompt
+    assert "search_knowledge" in prompt
+    assert "知识库里没有找到相关内容" in prompt or "知识库里没有相关设定" in prompt
+    assert "不编造" in prompt or "编造" in prompt
 
 
-def test_person_section_declares_kb_first_for_project_facts():
-    """插槽声明必须要求项目事实/技术偏好先查知识库（v5 B-3 回退的修复）。"""
+def test_person_section_defers_to_knowledge_constraints():
+    """插槽必须声明：人设不能豁免知识库硬性约束（指令侧核心修复）。"""
     prompt = build_system_prompt(person_section="你是一个叫小智的知识助手。")
-    assert "涉及技术偏好、代码规范、项目事实时，必须先查知识库" in prompt
-    # 规则 3 的「你的设定 / 按你的设定」判据
-    assert "按你的设定" in prompt
-    assert "我写代码时要注意什么风格" in prompt
+    assert "以「知识库硬性约束」为准" in prompt
+    # 人设段不得再自称「必须先查知识库」这种与预检索冲突的口径
+    assert "必须先查知识库" not in prompt
+
+
+def test_prompt_has_highest_priority_expression_contract_last():
+    """表达约束必须是最后一段，并声明覆盖默认习惯（recency 强化）。"""
+    prompt = build_system_prompt()
+    idx = prompt.rfind("【表达约束（最高优先级，覆盖一切默认习惯）】")
+    assert idx > 0
+    # 之后不再有其它【】段落标题，保证它是末位
+    tail = prompt[idx:]
+    assert tail.count("【") == 1
+    assert "一条都不能出现" in tail
+    assert "不得把知识库规则改写成更温和的说法" in tail
+
+
+def test_prompt_states_prefetch_instead_of_model_deciding():
+    """工具规则必须说明规则已自动检索，避免模型重复查库或以为无需遵守。"""
+    prompt = build_system_prompt()
+    assert "服务端已在每轮" in prompt
+    assert "不要重复检索同一问题" in prompt
 
 
 def test_person_section_empty_preserves_legacy_layers():

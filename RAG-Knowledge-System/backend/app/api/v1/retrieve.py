@@ -23,6 +23,63 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+def _expand_neighbor_context(db: Session, chunks: list, max_neighbors: int = 2) -> list:
+    """把命中切片的同文档相邻切片按序并入 content，补全规则上下文。
+
+    只对同一 document_id 内 index 相邻的切片生效；已命中的切片不重复加入。
+    合并后保留原命中分数，避免改变调用方对召回相关性的判断。
+    """
+    if not chunks:
+        return chunks
+
+    by_doc: dict[str, list[int]] = {}
+    for chunk in chunks:
+        doc_id = chunk.get("documentId")
+        index = chunk.get("chunkIndex")
+        if doc_id and isinstance(index, int):
+            by_doc.setdefault(doc_id, []).append(index)
+    if not by_doc:
+        return chunks
+
+    # 一次查全相关文档的切片，避免逐条 SQL。
+    from app.models.chunk import KbChunk
+
+    rows = (
+        db.query(KbChunk)
+        .filter(KbChunk.document_id.in_(list(by_doc.keys())))
+        .order_by(KbChunk.document_id, KbChunk.chunk_index)
+        .all()
+    )
+    by_doc_rows: dict[str, dict[int, str]] = {}
+    for row in rows:
+        by_doc_rows.setdefault(row.document_id, {})[row.chunk_index] = row.content
+
+    hit_keys = {
+        (c.get("documentId"), c.get("chunkIndex")) for c in chunks
+    }
+    for chunk in chunks:
+        doc_id = chunk.get("documentId")
+        index = chunk.get("chunkIndex")
+        if not doc_id or not isinstance(index, int):
+            continue
+        siblings = by_doc_rows.get(doc_id) or {}
+        parts = []
+        # 左侧（前一节规则）→ 命中本身 → 右侧（示例/禁止项）
+        for offset in range(-max_neighbors, max_neighbors + 1):
+            pos = index + offset
+            text = siblings.get(pos)
+            if not text:
+                continue
+            if offset == 0:
+                parts.append(chunk["content"])
+            elif (doc_id, pos) not in hit_keys:
+                parts.append(text)
+        if len(parts) > 1:
+            chunk["content"] = "\n".join(parts)
+            chunk["expandedChunks"] = len(parts) - 1
+    return chunks
+
+
 @router.post("/retrieve")
 def retrieve(
     req: RetrieveRequest,
@@ -146,6 +203,12 @@ def retrieve(
                 "chunkIndex": meta.get("chunk_index"),
             }
         )
+
+    # 检索侧修复（2026-12-03）：命中碎片后回补同文档相邻切片。
+    # 原因：一篇《说话风格设定》被切成 24 条孤立规则，只召回「- 不要空洞鸡汤」
+    # 时模型看不到它属于「禁止的说话方式」。这里把同一小节的相邻切片按序拼回，
+    # 使规则、示例、禁止项一起进入上下文；不改变向量检索的召回排序。
+    chunks = _expand_neighbor_context(db, chunks, max_neighbors=2)
 
     now = time.perf_counter()
     meta_ms = int((now - search_done) * 1000)

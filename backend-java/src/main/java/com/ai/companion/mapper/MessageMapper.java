@@ -4,6 +4,7 @@ import com.ai.companion.entity.Message;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 import java.util.List;
@@ -25,4 +26,8 @@ public interface MessageMapper extends BaseMapper<Message> {
             "</script>"
     })
     int logicDeleteByConversationIds(@Param("conversationIds") List<String> conversationIds);
+
+    @Select("SELECT COUNT(*) FROM message m JOIN conversation c ON m.conversation_id = c.id " +
+            "WHERE c.user_id = #{userId} AND c.deleted = 0 AND m.deleted = 0")
+    long countByUserId(@Param("userId") String userId);
 }

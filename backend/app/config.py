@@ -4,6 +4,7 @@ Uses Pydantic Settings for type-safe configuration.
 """
 
 from pydantic_settings import BaseSettings
+from pydantic import Field
 from typing import List
 
 
@@ -25,14 +26,14 @@ class Settings(BaseSettings):
     # Redis
     redis_url: str = "redis://localhost:6379/1"
 
-    # JWT
-    jwt_secret_key: str = "change-me-in-production"
-    jwt_algorithm: str = "HS256"
+    # JWT（必须与 Java 共用同一个 JWT_SECRET；Java 固定使用 HS512）
+    jwt_secret_key: str = Field(default="", validation_alias="JWT_SECRET")
+    jwt_algorithm: str = "HS512"
     jwt_access_token_expire_minutes: int = 120
     jwt_refresh_token_expire_days: int = 7
 
-    # CORS
-    cors_origins: str = "*"
+    # CORS（逗号分隔；不能与 credentials 搭配通配符）
+    cors_origins: str = "http://localhost:3000"
 
     @property
     def cors_origins_list(self) -> List[str]:
@@ -43,6 +44,10 @@ class Settings(BaseSettings):
         "env_file": ".env",
         "extra": "ignore"
     }
+
+
+# Global settings instance
+settings = Settings()
 
 
 # Global settings instance

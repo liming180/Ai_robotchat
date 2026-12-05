@@ -243,7 +243,7 @@ public class CompanionServiceImpl implements CompanionService {
      * 把跨服务放到事务外做 fail-fast，事务内只做 MySQL 多表 UPDATE，便于回滚。</p>
      */
     @Override
-    public void deleteCompanion(String userId, String companionId) {
+    public void deleteCompanion(String userId, String companionId, String authorization) {
         // ---------- 1. 鉴权 + 存在性 + 预置校验 ----------
         Companion companion = companionMapper.selectById(companionId);
         if (companion == null) {
@@ -259,7 +259,7 @@ public class CompanionServiceImpl implements CompanionService {
         // ---------- 2. 先清 8002（fail-fast，失败不动 MySQL） ----------
         List<String> collectionIds;
         try {
-            collectionIds = ragClient.listCollectionIdsByCompanion(companionId);
+            collectionIds = ragClient.listCollectionIdsByCompanion(companionId, authorization);
         } catch (Exception e) {
             log.warn("[deleteCompanion] 8002 列表查询失败，中断删除 companion={} err={}", companionId, e.getMessage());
             throw new ServiceUnavailableException("知识库服务不可用，未执行删除：" + e.getMessage(), e);
@@ -267,7 +267,7 @@ public class CompanionServiceImpl implements CompanionService {
 
         for (String cid : collectionIds) {
             try {
-                ragClient.deleteCollection(cid);
+                ragClient.deleteCollection(cid, authorization);
             } catch (Exception e) {
                 log.warn("[deleteCompanion] 8002 删除集合失败 companion={} collection={} err={}", companionId, cid, e.getMessage());
                 // 已删的集合不能回滚，但因为是逻辑删除场景、下次重试时列表会跳过已删项，幂等

@@ -157,32 +157,87 @@ def _split_list_items(content: str) -> List[str]:
     return pieces or [content]
 
 
-def _chunk(items: list, coll: KbCollection) -> List[dict]:
+def _chunk(items: list, coll: KbCollection, doc_title: str = "") -> List[dict]:
     """把若干条知识切成统一粒度的切片。
 
     先按 Markdown 列表项拆分（仅多列表项时生效），再对每段做长度切分。
+
+    切片侧修复（2026-12-03）：标题不再只存 meta，而是拼进向量文本的
+    「文档 › 小节」上下文前缀。原因：一篇《说话风格设定》被拆成 24 条
+    孤立规则后，检索命中「- 不要空洞鸡汤」时看不到它属于「禁止的说话方式」，
+    模型也就无法正确套用规则。前缀只加标题、不改切分边界，因此既有
+    08-preferences 六段回归口径不受影响。
     """
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=coll.chunk_size,
         chunk_overlap=coll.chunk_overlap,
         separators=["\n\n", "\n", "。", "！", "？", "；", "，", " ", ""],
     )
+    # 切片侧修复（2026-12-03 第二批）：同一小节内的短条目要合并。
+    # 一篇《说话风格设定》被拆成 24 条孤立规则时，检索只能命中其中一条，
+    # 模型既看不到「禁止的说话方式」这一节标题，也看不到同类规则的完整集合。
+    # 策略：先按小节收集条目，再在 chunk_size 预算内贪心合并成组；
+    # 单条超过预算时才退回 splitter 二次切分。
+    budget = max(80, int(coll.chunk_size or 500))
+    min_standalone = 40
 
     chunks: List[dict] = []
     for item in items:
+        # 文档标题（解析器 default_title）+ 小节标题；两者相同则不重复。
+        doc_title = (doc_title or "").strip()
+        section = (item.title or "").strip()
+        if doc_title and section and doc_title != section:
+            context = f"{doc_title} › {section}"
+        else:
+            context = section or doc_title
+
+        entries = []
         for segment in _split_list_items(item.content):
-            pieces = splitter.split_text(segment) or []
-            for piece in pieces:
-                piece = piece.strip()
-                if not piece:
-                    continue
-                chunks.append(
-                    {
-                        "title": item.title,
-                        "content": piece,
-                        "item_meta": item.meta or {},
-                    }
-                )
+            entries.extend(p.strip() for p in (splitter.split_text(segment) or []) if p.strip())
+        if not entries:
+            continue
+
+        group: List[str] = []
+        group_len = 0
+
+        def flush() -> None:
+            nonlocal group, group_len
+            if not group:
+                return
+            chunks.append(
+                {
+                    "title": item.title,
+                    "content": "\n".join(group),
+                    "item_meta": item.meta or {},
+                    "context": context,
+                }
+            )
+            group, group_len = [], 0
+
+        for entry in entries:
+            # 单条本身超预算：先把已有组合刷出，再对该条单独切分。
+            if len(entry) > budget:
+                flush()
+                for piece in splitter.split_text(entry) or []:
+                    piece = piece.strip()
+                    if piece:
+                        chunks.append(
+                            {
+                                "title": item.title,
+                                "content": piece,
+                                "item_meta": item.meta or {},
+                                "context": context,
+                            }
+                        )
+                continue
+            # 短条目（示例话术）尽量并进同一组，避免一句话一个切片。
+            projected = len(entry) if not group else group_len + 1 + len(entry)
+            if group and projected > budget:
+                flush()
+            group.append(entry)
+            group_len = len(entry) if len(group) == 1 else group_len + 1 + len(entry)
+
+        flush()
     return chunks
 
 
@@ -221,7 +276,7 @@ def run_ingest(doc_id: str) -> None:
 
         # ---- 2. 切片 ----
         _set_status(db, doc, STATUS_CHUNKING, 30)
-        chunks = _chunk(items, coll)
+        chunks = _chunk(items, coll, doc_title=doc.title)
         if not chunks:
             _set_status(db, doc, STATUS_FAILED, 30, "切片后没有有效内容")
             return
@@ -230,7 +285,12 @@ def run_ingest(doc_id: str) -> None:
         _set_status(db, doc, STATUS_EMBEDDING, 50)
 
         chunk_ids = [f"{doc.id}::chunk_{i}" for i in range(len(chunks))]
-        texts = [c["content"] for c in chunks]
+        # 向量文本带「文档 › 小节」上下文；落库 content 仍保留原文，
+        # 避免前端切片预览与检索结果出现重复前缀。
+        texts = [
+            (f"【{c['context']}】\n{c['content']}" if c.get("context") else c["content"])
+            for c in chunks
+        ]
         metadatas = []
         for i, c in enumerate(chunks):
             meta = {
