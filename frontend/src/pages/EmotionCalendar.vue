@@ -139,6 +139,12 @@
         <BaseButton variant="ghost" :disabled="saving" @click="showLog = false">取消</BaseButton>
         <BaseButton variant="ink" :disabled="saving" @click="submitMood">{{ saving ? '保存中…' : '保存心情' }}</BaseButton>
       </template>
+      <BaseButton v-if="selectedRecord" variant="quiet" size="sm" :disabled="deleting" @click="deleteOpen = true">删除这条记录</BaseButton>
+    </ModalDialog>
+    <ModalDialog v-model="deleteOpen" title="删除这条心情记录？" description="删除后无法恢复。" :close-on-backdrop="!deleting" :close-on-esc="!deleting">
+      <p>{{ selectedRecord?.content || '没有写备注。' }}</p>
+      <p v-if="deleteError" class="form-error" role="alert">{{ deleteError }}</p>
+      <template #footer><BaseButton variant="ghost" :disabled="deleting" @click="deleteOpen = false">取消</BaseButton><BaseButton variant="danger" :disabled="deleting" @click="confirmDelete">{{ deleting ? '删除中…' : '确认删除' }}</BaseButton></template>
     </ModalDialog>
   </AppShell>
 </template>
@@ -153,11 +159,13 @@ import BaseButton from '@/components/base/BaseButton.vue'
 import SkeletonBlock from '@/components/ui/SkeletonBlock.vue'
 import ModalDialog from '@/components/ui/ModalDialog.vue'
 import { useToast } from '@/composables/useToast'
+import { useEmotionStore } from '@/stores/emotion'
 import { useEmotionAnalysis } from '@/composables/useEmotionAnalysis'
 import type { EmotionType } from '@/types'
 
 const router = useRouter()
 const toast = useToast()
+const emotionStore = useEmotionStore()
 const { emotionHistory, getEmotionCalendarData, getEmotionStats, load, recordEmotion, error } = useEmotionAnalysis()
 
 /** 后端 5 类情绪 → 原型色调；data-mood 走语义 CSS 变量 */
@@ -284,6 +292,20 @@ const submitMood = async () => {
   } finally {
     saving.value = false
   }
+}
+
+const deleteOpen = ref(false)
+const deleting = ref(false)
+const deleteError = ref('')
+const confirmDelete = async () => {
+  if (!selectedRecord.value || deleting.value) return
+  deleting.value = true; deleteError.value = ''
+  try {
+    await emotionStore.deleteRecord(selectedRecord.value.id)
+    deleteOpen.value = false
+    toast.success('心情记录已删除')
+  } catch (e) { deleteError.value = `删除失败：${(e as Error).message}` }
+  finally { deleting.value = false }
 }
 
 onMounted(async () => {

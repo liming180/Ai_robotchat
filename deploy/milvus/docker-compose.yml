@@ -4,7 +4,7 @@ services:
     image: milvusdb/milvus:v2.6.0
     command: ["milvus", "run", "standalone"]
     # 自愈：进程崩溃/被 kill 后自动拉起（2026-11-24 时钟漂移曾致 etcd lease 丢失后退出，
-    # 容器无策略一直不复位）。用 unless-stopped 而非 always，保证 stop-all.ps1 的
+    # 容器无策略一直不复位）。用 unless-stopped 而非 always，保证 docker compose stop 的
     # `docker compose stop` 是"手动停止"语义，不会被策略反向拉起。
     # 注意 restart 策略不覆盖 `docker stop`：验收崩溃自愈必须用 kill 模拟。
     restart: unless-stopped
@@ -37,15 +37,22 @@ services:
     image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.8
     # --auto-truncate：bge-reranker-v2-m3 输入上限 512 token，超长 chunk 直接报错，截断兜底
     # --dtype float16：Docker VM 仅 3.7GB（宿主 8GB、无 .wslconfig 默认 50%），fp32 加载 warmup 时 OOM SIGKILL(137) 无限重启（RestartCount=10）
-    # --max-batch-tokens 2048：TEI warmup 用该值做 dummy batch，16384 的 attention 激活瞬态可达数 GB（比权重还大），是 warmup OOM 真凶；业务单请求 ~10 条×300 tokens，2048 够用
-    command: ["--model-id", "BAAI/bge-reranker-v2-m3", "--auto-truncate", "--dtype", "float16", "--max-batch-tokens", "2048"]
+    # --max-batch-tokens 512（2026-12-04 从 2048 下调）：TEI warmup 用该值做 dummy batch，
+    #   2048 时 attention 激活瞬态可达数 GB，在 8GB 宿主上反复 OOM 重启（实测 RestartCount=3 且卡在 Warming up）。
+    #   业务单请求 ~10 条 × 300 tokens，远低于 512；如需更高吞吐再调回。
+    command: ["--model-id", "BAAI/bge-reranker-v2-m3", "--auto-truncate", "--dtype", "float16", "--max-batch-tokens", "512"]
     environment:
       HF_HUB_OFFLINE: "1"
     volumes:
       - tei_models:/data
     ports:
       - "127.0.0.1:8080:80"
-    restart: unless-stopped
+    # 2026-12-05：默认不自启。TEI 稳态 ~2.1GB，8GB 机器上开机自启会直接把
+    # Docker VM 顶满（本机 2.84GB 上限，Milvus 0.35 + TEI 2.0 = 必然 OOM）。
+    # 需要 rerank 时显式 `docker compose up -d tei`；部署脚本在
+    # 内存足够（宿主>=16GB 且 VM>=6GB）时也会自动拉起。
+    # 想恢复旧行为：TEI_RESTART_POLICY=unless-stopped
+    restart: ${TEI_RESTART_POLICY:-no}
 
 volumes:
   milvus:

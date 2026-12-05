@@ -145,20 +145,18 @@
             </label>
           </section>
 
-          <!-- 05 知识库（未接通） -->
-          <section class="group group--disabled">
+          <!-- 05 知识库：编辑模式直接管理；新建成功后进入聊天页管理 -->
+          <section class="group">
             <div class="group__head">
               <span class="group__no">05</span>
               <h2 class="group__title">知识库</h2>
               <span class="group__hint">可选</span>
             </div>
-            <div class="kb-off" role="note">
+            <KnowledgePanel v-if="isEditMode" :companion-id="editingId" />
+            <div v-else class="kb-off" role="note">
               <BookOpen :size="18" />
-              <div>
-                <strong>知识库管理尚未接通</strong>
-                <span>后端接口完成后，这里可以挂多份文档让伴侣学习。</span>
-              </div>
-              <BaseButton variant="quiet" size="sm" disabled>新建知识库</BaseButton>
+              <div><strong>创建伴侣后即可添加知识</strong><span>创建成功后会进入聊天页，在右侧「知识库」上传文档或手动录入。</span></div>
+              <BaseButton variant="quiet" size="sm" disabled>等待创建伴侣</BaseButton>
             </div>
           </section>
 
@@ -216,6 +214,7 @@ import { BookOpen, Camera, Loader2, Wand2 } from 'lucide-vue-next'
 import AppShell from '@/components/shell/AppShell.vue'
 import PageHead from '@/components/shell/PageHead.vue'
 import BaseButton from '@/components/base/BaseButton.vue'
+import KnowledgePanel from '@/components/knowledge/KnowledgePanel.vue'
 import AvatarImage from '@/components/ui/AvatarImage.vue'
 import SkeletonBlock from '@/components/ui/SkeletonBlock.vue'
 import { useCompanionStore } from '@/stores/companion'
@@ -369,7 +368,9 @@ onMounted(async () => {
       return
     }
     if (!companionStore.canManage(existing, userStore.userId)) {
-      editDeniedReason.value = existing.isPreset ? '这是系统预置伴侣，不支持编辑' : '这不是你创建的伴侣，无法编辑'
+      editDeniedReason.value = existing.isPreset
+        ? '这是系统预置伴侣，不支持编辑'
+        : '该伴侣不属于当前账号，无法编辑（请确认登录的是创建它的账号）'
       return
     }
     form.value = {
@@ -425,9 +426,13 @@ const submitCompanion = async () => {
       systemPrompt: form.value.systemPrompt,
       tags,
     }
-    if (isEditMode.value) await companionStore.updateCompanion(editingId.value, payload)
-    else await companionStore.createCompanion(payload)
-    router.push('/square')
+    if (isEditMode.value) {
+      await companionStore.updateCompanion(editingId.value, payload)
+      router.push('/square')
+    } else {
+      const created = await companionStore.createCompanion(payload)
+      router.push({ path: `/chat/${created.id}`, query: { knowledge: '1' } })
+    }
   } catch (e) {
     submitError.value = `${isEditMode.value ? '保存失败' : '创建失败'}：${(e as Error).message}`
   } finally {

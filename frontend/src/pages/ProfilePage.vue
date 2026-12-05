@@ -29,19 +29,19 @@
       <!-- ===== 数字 ===== -->
       <div class="stats">
         <div class="stat">
-          <span class="stat__num">{{ companionStore.allCompanions.length }}<small>位</small></span>
+          <span class="stat__num">{{ userStore.stats?.companionCount ?? companionStore.allCompanions.length }}<small>位</small></span>
           <span class="stat__label">伴侣</span>
         </div>
         <div class="stat">
-          <span class="stat__num">{{ chatStore.conversations.length }}<small>段</small></span>
+          <span class="stat__num">{{ userStore.stats?.conversationCount ?? chatStore.conversations.length }}<small>段</small></span>
           <span class="stat__label">会话</span>
         </div>
-        <div v-if="mockEnabled || memoryStore.totalCount > 0" class="stat">
+        <div v-if="memoryStore.totalCount > 0" class="stat">
           <span class="stat__num">{{ memoryStore.totalCount }}<small>条</small></span>
           <span class="stat__label">已归档记忆</span>
         </div>
         <div class="stat">
-          <span class="stat__num">{{ totalMessages }}<small>条</small></span>
+          <span class="stat__num">{{ userStore.stats?.messageCount ?? totalMessages }}<small>条</small></span>
           <span class="stat__label">累计对话</span>
         </div>
       </div>
@@ -109,11 +109,13 @@
             <span class="sect-head__count">7 天内</span>
           </div>
 
-          <div v-if="activities.length" class="feed">
+          <div v-if="activityStore.error" class="form-error" role="alert">{{ activityStore.error }}</div>
+          <div v-if="activityStore.loading" class="feed"><SkeletonBlock :height="64" /></div>
+          <div v-else-if="activities.length" class="feed">
             <div v-for="(a, i) in activities" :key="i" class="feed__item">
               <div class="feed__kind">{{ a.kind }}</div>
               <p class="feed__text">{{ a.text }}</p>
-              <div class="feed__time">{{ a.time }}</div>
+              <div class="feed__time">{{ formatActivityTime(a.createdAt) }}</div>
             </div>
           </div>
           <p v-else class="hint hint--pad">还没有动态。聊几句、记一笔心情，这里就会慢慢长出来。</p>
@@ -183,7 +185,7 @@ import { useUserStore } from '@/stores/user'
 import { uploadImage } from '@/lib/api'
 import { resolveCompanionAvatar } from '@/lib/companionAvatar'
 import { compressImage } from '@/lib/image'
-import { getMockActivities, isMockEnabled, type MockActivityItem } from '@/mocks'
+import { useActivityStore } from '@/stores/activity'
 
 const router = useRouter()
 const companionStore = useCompanionStore()
@@ -191,8 +193,8 @@ const chatStore = useChatStore()
 const memoryStore = useMemoryStore()
 const noteStore = useNoteStore()
 const userStore = useUserStore()
+const activityStore = useActivityStore()
 const toast = useToast()
-const mockEnabled = isMockEnabled()
 
 const favoriteCompanions = computed(() => companionStore.favoriteCompanions)
 
@@ -214,24 +216,31 @@ const lastMsgOf = (companionId: string) => {
   return last.content.length > 34 ? `${t}…` : t
 }
 
-const memoryGoLabel = computed(() => (mockEnabled || memoryStore.totalCount > 0 ? `${memoryStore.totalCount} 条 →` : '→'))
-const notesGoLabel = computed(() => (mockEnabled || noteStore.notes.length > 0 ? `${noteStore.notes.length} 篇 →` : '→'))
+const memoryGoLabel = computed(() => (memoryStore.totalCount > 0 ? `${memoryStore.totalCount} 条 →` : '→'))
+const notesGoLabel = computed(() => (noteStore.notes.length > 0 ? `${noteStore.notes.length} 篇 →` : '→'))
 
-/** 累计对话：所有会话的消息总数 */
-const totalMessages = computed(() => chatStore.conversations.reduce((sum, c) => sum + c.messages.length, 0))
+/** 累计对话：优先使用后端全量聚合；仅统计请求失败时展示已加载部分 */
+const totalMessages = computed(() =>
+  userStore.stats?.messageCount ?? chatStore.conversations.reduce((sum, c) => sum + c.messages.length, 0),
+)
 
-const activities = ref<MockActivityItem[]>([])
+const activities = computed(() => activityStore.items)
+const formatActivityTime = (value: string) => {
+  const date = new Date(value)
+  const diff = Date.now() - date.getTime()
+  if (diff >= 0 && diff < 3600000) return diff < 60000 ? '刚刚' : `${Math.floor(diff / 60000)} 分钟前`
+  return date.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+}
 
 onMounted(async () => {
   companionStore.loadCompanions().catch(() => {})
   chatStore.loadConversations(undefined, false, 6).catch(() => {})
   // 缓存里没有 createdAt 时向后端补一次用户信息，拿到后「加入 N 天」才会出现
   if (!userStore.user?.createdAt) userStore.fetchMe().catch(() => {})
-  if (mockEnabled) {
-    memoryStore.loadMemories().catch(() => {})
-    noteStore.loadNotes().catch(() => {})
-    activities.value = getMockActivities()
-  }
+  memoryStore.loadMemories().catch(() => {})
+  noteStore.loadNotes().catch(() => {})
+  userStore.fetchStats().catch(() => {})
+  activityStore.loadActivities().catch(() => {})
 })
 
 // ── 编辑个人资料 ──

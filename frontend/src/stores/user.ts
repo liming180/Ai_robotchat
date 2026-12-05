@@ -33,6 +33,13 @@ export interface RegisterParams {
   password: string
 }
 
+export interface UserStats {
+  conversationCount: number
+  messageCount: number
+  companionCount: number
+  favoriteCount: number
+}
+
 const USER_CACHE_KEY = 'ai_companion_user'
 
 /** 从 localStorage 恢复用户缓存；解析失败则清掉脏数据 */
@@ -53,6 +60,7 @@ function saveUser(value: User): void {
 
 export const useUserStore = defineStore('user', () => {
   const user = ref<User | null>(loadCachedUser())
+  const stats = ref<UserStats | null>(null)
 
   /**
    * 登录态以 accessToken 为准（P0-2 口径），而不是 user 对象。
@@ -115,6 +123,11 @@ export const useUserStore = defineStore('user', () => {
     }
   }
 
+  async function fetchStats(): Promise<UserStats> {
+    stats.value = await javaFetch<UserStats>('/api/v1/users/me/stats')
+    return stats.value
+  }
+
   /**
    * 更新个人信息（昵称 / 头像）。
    *
@@ -148,12 +161,14 @@ export const useUserStore = defineStore('user', () => {
 
   return {
     user,
+    stats,
     userId,
     isAuthenticated,
     sendEmailCode,
     login,
     register,
     fetchMe,
+    fetchStats,
     updateProfile,
     logout,
   }

@@ -65,7 +65,7 @@
                 <p class="mem__text">{{ m.content }}</p>
                 <div class="mem__meta">
                   <span class="mem__tag">{{ categoryName(m.type) }}</span>
-                  <span>{{ m.companionId ? companionName(m.companionId) : '手动记录' }}</span>
+                  <span>{{ m.companionId ? companionName(m.companionId) : '全局记忆' }}</span>
                   <span>·</span>
                   <time>{{ formatDate(m.createdAt) }}</time>
                 </div>
@@ -110,7 +110,7 @@
     <ModalDialog
       v-model="showForm"
       :title="editingId ? '编辑记忆' : '手动记一条'"
-      :description="editingId ? '改了之后，伴侣下次就会按新的记。' : '手动添加的记忆不会被自动改写，也不会过期。'"
+      :description="editingId ? '改了之后，伴侣下次就会按新的记。' : '新增内容为全局记忆，不会自动关联伴侣，也不会被自动改写或过期。'"
       :width="440"
       :close-on-backdrop="!saving"
       :close-on-esc="!saving"

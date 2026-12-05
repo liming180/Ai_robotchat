@@ -18,7 +18,7 @@ export const MEMORY_CATEGORIES: MemoryCategory[] = [
   { id: 'milestone', name: '里程碑', icon: '🏆' },
 ]
 
-/** Python `GET /api/v1/memory/{userId}` 的单条结构（companionId 为补齐缺口可选字段） */
+/** Python JWT 版记忆接口的单条结构；身份只来自 Authorization。 */
 interface MemoryDto {
   id: string | number
   userId: string
@@ -84,20 +84,25 @@ export const useMemoryStore = defineStore('memory', () => {
     }
   }
 
-  /** 当前登录用户（Java UUID）；未登录时为空，接口会被守卫拦在前面 */
-  const currentUserId = () => useUserStore().userId
-
-  async function loadMemories(keyword?: string): Promise<void> {
-    const userId = currentUserId()
-    if (!userId) {
+  async function loadMemories(options: string | { keyword?: string; companionId?: string } = {}): Promise<void> {
+    const filters = typeof options === 'string' ? { keyword: options } : options
+    if (!useUserStore().isAuthenticated) {
       memories.value = []
       return
     }
 
     loading.value = true
     try {
-      const suffix = keyword ? `?keyword=${encodeURIComponent(keyword)}` : ''
-      const data = await aiFetch<{ memories?: MemoryDto[] }>(`/api/v1/memory/${userId}${suffix}`)
+      const params = new URLSearchParams()
+      if (filters.keyword) params.set('keyword', filters.keyword)
+      if (filters.companionId) params.set('companionId', filters.companionId)
+      const suffix = params.size ? `?${params}` : ''
+      let data = await aiFetch<{ memories?: MemoryDto[] }>(`/api/v1/memory${suffix}`)
+      if (filters.companionId && (data?.memories?.length ?? 0) === 0) {
+        const globalParams = new URLSearchParams()
+        if (filters.keyword) globalParams.set('keyword', filters.keyword)
+        data = await aiFetch<{ memories?: MemoryDto[] }>(`/api/v1/memory${globalParams.size ? `?${globalParams}` : ''}`)
+      }
       memories.value = (data?.memories || []).map(toMemory)
       error.value = ''
       fromCache.value = false
@@ -118,14 +123,13 @@ export const useMemoryStore = defineStore('memory', () => {
 
   /** 新增记忆：先写 Python，成功后插入本地列表；失败抛给调用方提示 */
   async function addMemory(data: Omit<Memory, 'id' | 'createdAt'>): Promise<Memory> {
-    const userId = currentUserId()
-    if (!userId) throw new Error('未登录，无法保存记忆')
+    if (!useUserStore().isAuthenticated) throw new Error('未登录，无法保存记忆')
 
     const content = data.content.trim()
     const keyword = content.length <= 20 ? content : `${content.slice(0, 20)}...`
     const dto = await aiFetch<MemoryDto>('/api/v1/memory', {
       method: 'POST',
-      body: { userId, memoryType: data.type, keyword, content },
+      body: { memoryType: data.type, keyword, content, companionId: data.companionId },
     })
 
     const memory = toMemory(dto)
@@ -137,22 +141,22 @@ export const useMemoryStore = defineStore('memory', () => {
   }
 
   /**
-   * 编辑记忆。Python 端 PUT /api/v1/memory/{id}，userId 用于归属校验。
+   * 编辑记忆。身份由 JWT 提供，后端校验归属。
    * 只有内容真变了才重建 keyword（与后端 update_user_memory 的口径一致）。
    */
   async function updateMemory(
     id: string,
-    patch: { type?: MemoryType; content?: string },
+    patch: { type?: MemoryType; content?: string; companionId?: string },
   ): Promise<Memory> {
-    const userId = currentUserId()
-    if (!userId) throw new Error('未登录，无法修改记忆')
+    if (!useUserStore().isAuthenticated) throw new Error('未登录，无法修改记忆')
 
     const index = memories.value.findIndex(m => m.id === id)
     if (index === -1) throw new Error('记忆不存在或已被删除')
 
     const current = memories.value[index]
     const content = patch.content?.trim()
-    const body: Record<string, unknown> = { userId }
+    const body: Record<string, unknown> = {}
+    if (patch.companionId !== undefined) body.companionId = patch.companionId || null
     if (patch.type !== undefined) body.memoryType = patch.type
     if (content !== undefined) {
       body.content = content
@@ -175,12 +179,11 @@ export const useMemoryStore = defineStore('memory', () => {
     return updated
   }
 
-  /** 删除记忆。DELETE /api/v1/memory/{id}?userId=xxx */
+  /** 删除记忆。身份由 JWT 提供。 */
   async function deleteMemory(id: string): Promise<void> {
-    const userId = currentUserId()
-    if (!userId) throw new Error('未登录，无法删除记忆')
+    if (!useUserStore().isAuthenticated) throw new Error('未登录，无法删除记忆')
 
-    await aiFetch<{ id: number }>(`/api/v1/memory/${id}?userId=${encodeURIComponent(userId)}`, {
+    await aiFetch<{ id: number }>(`/api/v1/memory/${id}`, {
       method: 'DELETE',
     })
 

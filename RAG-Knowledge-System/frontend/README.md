@@ -62,4 +62,4 @@ npm run lint       # ESLint（lint:fix 自动修复）
 
 ## 已知未做（需后端配合）
 
-见 `docs/RAG前端管理台重构验收报告.md` 的 P2 清单：批量上传的原子性、`/health` 探测 Milvus、集合列表分页上限、切片级编辑等。
+批量上传的原子性、`/health` 探测 Milvus、集合列表分页上限、切片级编辑等。

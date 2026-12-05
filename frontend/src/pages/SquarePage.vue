@@ -225,7 +225,12 @@
           <ul v-if="detailCompanion.tags.length" class="co__tags detail-tags">
             <li v-for="t in detailCompanion.tags" :key="t">{{ t }}</li>
           </ul>
-          <p class="detail-kb">知识库：知识库管理尚未接通</p>
+          <div class="detail-kb">
+            <span v-if="detailKnowledgeLoading">知识库：正在读取…</span>
+            <span v-else-if="detailKnowledgeError">知识库：{{ detailKnowledgeError }}</span>
+            <template v-else>知识库：{{ detailCollections.length }} 个 · {{ detailDocumentCount }} 篇文档 · {{ detailChunkCount }} 个切片</template>
+            <BaseButton variant="quiet" size="sm" @click="goKnowledgeManagement">{{ detailCompanion.isPreset ? '查看知识库' : '管理知识库' }}</BaseButton>
+          </div>
         </div>
       </template>
 
@@ -297,6 +302,8 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import SkeletonBlock from '@/components/ui/SkeletonBlock.vue'
 import { useCompanionStore } from '@/stores/companion'
 import { useUserStore } from '@/stores/user'
+import { javaFetch } from '@/lib/api'
+import type { KnowledgeCollection } from '@/stores/knowledge'
 import { useToast } from '@/composables/useToast'
 import { resolveCompanionAvatar } from '@/lib/companionAvatar'
 import type { Companion } from '@/types'
@@ -392,9 +399,28 @@ const detailCompanion = computed(() =>
   detailCompanionId.value ? companionStore.getCompanionById(detailCompanionId.value) : undefined,
 )
 
-const openDetail = (companion: Companion) => {
+const detailCollections = ref<KnowledgeCollection[]>([])
+const detailKnowledgeLoading = ref(false)
+const detailKnowledgeError = ref('')
+const detailDocumentCount = computed(() => detailCollections.value.reduce((sum, item) => sum + item.documentCount, 0))
+const detailChunkCount = computed(() => detailCollections.value.reduce((sum, item) => sum + item.chunkCount, 0))
+const openDetail = async (companion: Companion) => {
   detailCompanionId.value = companion.id
   detailOpen.value = true
+  detailCollections.value = []
+  detailKnowledgeError.value = ''
+  detailKnowledgeLoading.value = true
+  try {
+    const data = await javaFetch<{ items?: KnowledgeCollection[] }>(`/api/v1/knowledge/collections?companionId=${encodeURIComponent(companion.id)}`)
+    detailCollections.value = data?.items ?? []
+  } catch (e) { detailKnowledgeError.value = (e as Error).message || '暂时无法加载' }
+  finally { detailKnowledgeLoading.value = false }
+}
+const goKnowledgeManagement = () => {
+  if (!detailCompanion.value) return
+  detailOpen.value = false
+  if (detailCompanion.value.isPreset) router.push({ path: `/chat/${detailCompanion.value.id}`, query: { knowledge: '1' } })
+  else router.push({ path: '/create', query: { edit: detailCompanion.value.id } })
 }
 
 const goChatFromDetail = () => {

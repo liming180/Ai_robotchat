@@ -1,0 +1,153 @@
+# ============================================================
+# AI 伴侣 · 两个 Python 后端的容器编排
+#
+# 只容器化这两个 FastAPI 服务，基础设施全部复用宿主机现有实例：
+#   MySQL   127.0.0.1:3306   （宿主机进程）
+#   Redis   127.0.0.1:6379   （宿主机进程）
+#   Milvus  milvus-standalone（已在 milvus_network 里跑）
+#   TEI     milvus-tei       （同上，rerank 用）
+#   Java    127.0.0.1:8081   （宿主机进程，RAG 登录转发用）
+#
+# 用法（在项目根目录）：
+#   docker compose -f deploy/docker/docker-compose.yml up -d --build
+#   docker compose -f deploy/docker/docker-compose.yml ps
+#   docker compose -f deploy/docker/docker-compose.yml logs -f ai-backend
+#   docker compose -f deploy/docker/docker-compose.yml down
+#
+# 密钥处理（镜像里不含任何密钥）：
+#   1) env_file 引用宿主机的 backend/.env 与 RAG-Knowledge-System/backend/.env
+#      （这两个文件已 gitignore，.dockerignore 也把它们挡在构建上下文外）
+#   2) JWT_SECRET / MYSQL_PASSWORD / REDIS_PASSWORD 从宿主机环境变量插值，
+#      不写进本文件。Windows 上已用 setx 设为用户级变量，新开终端即生效。
+#   3) 本文件里出现 ${VAR} 的地方，缺失时 compose 会告警并留空，
+#      所以启动前先确认：echo $env:JWT_SECRET / $env:MYSQL_PASSWORD / $env:REDIS_PASSWORD
+# ============================================================
+
+name: ai-robotchat
+
+services:
+  # ---------- Python AI 服务（流式聊天 / 记忆 / 情绪 / 头像生成）----------
+  ai-backend:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    image: ai-robotchat/ai-backend:local
+    container_name: ai-backend
+    restart: unless-stopped
+
+    # 宿主机 .env：提供 ZHIPU_* / SERVICE_TOKEN / LLM_* 等业务配置
+    env_file:
+      - ../../backend/.env
+
+    # environment 优先级高于 env_file：这里只覆盖「必须改成容器视角」的项
+    environment:
+      APP_HOST: 0.0.0.0
+      APP_PORT: "5000"
+      # SQLite 落在挂载卷上，保留历史记忆
+      DATABASE_URL: sqlite:////app/data/ai_companion.db
+      # Redis 在宿主机，密码从宿主机环境变量注入
+      REDIS_URL: redis://:${REDIS_PASSWORD}@host.docker.internal:6379/1
+      # RAG 走 compose 内部服务名，不再走宿主机回环
+      RAG_SERVICE_URL: http://rag-backend:8002
+      TEI_ENDPOINT: http://milvus-tei:80
+      # 与 Java / RAG 同源的签名密钥
+      JWT_SECRET: ${JWT_SECRET}
+      # nginx 8090 与 vite dev 3000 都会从浏览器发起请求
+      CORS_ORIGINS: http://localhost:8090,http://127.0.0.1:8090,http://localhost:3000,http://127.0.0.1:3000
+      TZ: Asia/Shanghai
+
+    volumes:
+      # 记忆库（SQLite）：沿用宿主机 backend/data，首次使用前把旧 ai_companion.db 拷进去
+      - ../../backend/data:/app/data
+      # 本地知识库向量（Chroma）：沿用宿主机已有数据，避免重建索引
+      - ../../backend/chroma_db:/app/chroma_db
+
+    ports:
+      - "5000:5000"
+
+    extra_hosts:
+      # Linux 上 Docker 20.10+ 才有 host-gateway；Windows/macOS 原生支持
+      - "host.docker.internal:host-gateway"
+
+    networks:
+      - app-net
+      - milvus_network
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  # ---------- RAG 知识库服务（检索 / 文档 / 集合管理）----------
+  rag-backend:
+    build:
+      context: ../../RAG-Knowledge-System/backend
+      dockerfile: Dockerfile
+    image: ai-robotchat/rag-backend:local
+    container_name: rag-backend
+    restart: unless-stopped
+
+    env_file:
+      - ../../RAG-Knowledge-System/backend/.env
+
+    environment:
+      APP_HOST: 0.0.0.0
+      APP_PORT: "8002"
+      APP_ENV: production
+      APP_DEBUG: "false"
+
+      # MySQL 在宿主机：元数据库 + 主库（只读，查角色列表）
+      DATABASE_URL: mysql+pymysql://root:${MYSQL_PASSWORD}@host.docker.internal:3306/rag_knowledge?charset=utf8mb4
+      MAIN_DATABASE_URL: mysql+pymysql://root:${MYSQL_PASSWORD}@host.docker.internal:3306/ai_companion?charset=utf8mb4
+
+      # Milvus / TEI 都在 milvus_network 里，直接用容器名
+      MILVUS_HOST: milvus-standalone
+      MILVUS_PORT: "19530"
+      TEI_ENDPOINT: http://milvus-tei:80
+
+      # 登录转发仍指向宿主机上的 Java 服务
+      JAVA_AUTH_URL: http://host.docker.internal:8081
+
+      # 容器内固定路径，对应下面的挂载点
+      UPLOAD_DIR: /app/storage/uploads
+      CHROMA_PERSIST_DIR: /app/storage/chroma_db
+
+      # 与 Java / AI 服务同源的签名密钥
+      JWT_SECRET: ${JWT_SECRET}
+
+      # Redis 二期才启用，先给对地址，避免以后忘了改
+      REDIS_URL: redis://:${REDIS_PASSWORD}@host.docker.internal:6379/2
+
+      CORS_ORIGINS: http://localhost:8091,http://127.0.0.1:8091,http://localhost:3001,http://127.0.0.1:3001
+      TZ: Asia/Shanghai
+
+    volumes:
+      # 上传的原始文档 + 回退用的 Chroma，沿用宿主机已有数据
+      - ../../RAG-Knowledge-System/backend/storage:/app/storage
+
+    ports:
+      - "8002:8002"
+
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    networks:
+      - app-net
+      - milvus_network
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+networks:
+  # 两个 Python 服务互相用服务名通信
+  app-net:
+    name: ai-robotchat-net
+    driver: bridge
+  # 复用 Milvus 已有的网络，才能解析 milvus-standalone / milvus-tei
+  milvus_network:
+    external: true
+    name: milvus_network

@@ -415,7 +415,7 @@
                 type="button"
                 class="distill-toggle"
                 disabled
-                title="知识库管理尚未接通"
+                title="对话沉淀将在后续开放"
               >
                 <Archive :size="12" />
                 <span>沉淀对话</span>
@@ -562,13 +562,7 @@
             <RouterLink to="/create" class="panel__more">在伴侣工坊里调整</RouterLink>
           </template>
 
-          <!-- 知识库（尚未接通）：与上方 v-if 链互斥，独立 v-if -->
-          <template v-if="activeTab === 'knowledge'">
-            <p class="panel__label">知识库</p>
-            <p class="panel__text">知识库管理尚未接通</p>
-            <p class="panel__text panel__text--dim">后端接口完成后，这里可以挂多份文档让 {{ currentCompanion?.name || '伴侣' }} 学习。</p>
-            <button type="button" class="panel__more panel__more--btn" disabled>新建知识库</button>
-          </template>
+          <KnowledgePanel :companion-id="companionId" :preset="currentCompanion?.isPreset" allow-retrieve />
         </div>
       </div>
     </aside>
@@ -712,6 +706,7 @@ import TypewriterText from '@/components/ui/TypewriterText.vue'
 import ToggleSwitch from '@/components/ui/ToggleSwitch.vue'
 import AvatarImage from '@/components/ui/AvatarImage.vue'
 import BrandMark from '@/components/nova/BrandMark.vue'
+import KnowledgePanel from '@/components/knowledge/KnowledgePanel.vue'
 import { useToast } from '@/composables/useToast'
 import type { Conversation, Message } from '@/types'
 
@@ -1352,7 +1347,7 @@ const initConversation = async () => {
   scrollToBottom()
 
   // 右栏数据：记忆与轨迹是全局口径，失败不打断聊天
-  memoryStore.loadMemories().catch(() => undefined)
+  memoryStore.loadMemories({ companionId: companionId.value }).catch(() => undefined)
   emotionStore.loadMoods(30).catch(() => undefined)
 }
 
@@ -1362,6 +1357,7 @@ onMounted(() => {
 
 watch(companionId, async newId => {
   if (!newId) return
+  if (route.query.knowledge === '1') openPanel('knowledge')
   if (!companionStore.getCompanionById(newId)) {
     const loaded = await companionStore.loadCompanion(newId)
     if (!loaded) return
@@ -1375,6 +1371,8 @@ watch(companionId, async newId => {
   } else {
     scrollToBottom()
   }
+  memoryStore.loadMemories({ companionId: newId }).catch(() => undefined)
+  emotionStore.loadMoods(30).catch(() => undefined)
 })
 
 watch(() => chatStore.currentMessages.length, () => scrollToBottom(true))

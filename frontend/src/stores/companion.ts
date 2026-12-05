@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { Companion } from '@/types'
-import { javaFetch } from '@/lib/api'
+import { javaFetch, ApiError } from '@/lib/api'
 
 /**
  * 伴侣数据源 = Java（MySQL）。
@@ -176,6 +176,12 @@ export const useCompanionStore = defineStore('companion', () => {
       else companions.value.push(companion)
       return companion
     } catch (e) {
+      // 后端明确告知「不存在」时不得回退到缓存/旧列表——否则会把 ID 错误
+      // 的链接显示成一条可能属于别人的旧数据，再被误判为「无权编辑」。
+      if (e instanceof ApiError && (e.status === 404 || e.message.includes('伴侣不存在'))) {
+        error.value = '伴侣不存在或已被删除'
+        return undefined
+      }
       error.value = `伴侣详情加载失败：${(e as Error).message}`
       return getCompanionById(id) ?? readCache().find(c => c.id === id)
     }

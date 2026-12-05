@@ -226,7 +226,6 @@ import { useMemoryStore } from '@/stores/memory'
 import { useChatStore } from '@/stores/chat'
 import { useNoteStore } from '@/stores/note'
 import type { Companion } from '@/types'
-import { mockReplyForCompanion, isMockEnabled } from '@/mocks'
 
 const router = useRouter()
 const companionStore = useCompanionStore()
@@ -234,18 +233,11 @@ const memoryStore = useMemoryStore()
 const chatStore = useChatStore()
 const noteStore = useNoteStore()
 
-const mockEnabled = isMockEnabled()
-
 /* ---------- 数据 ---------- */
 companionStore.loadCompanions().catch(() => {})
-if (mockEnabled) {
-  memoryStore.loadMemories().catch(() => {})
-  chatStore.loadConversations().catch(() => {})
-  noteStore.loadNotes().catch(() => {})
-}
 
-/** 记忆数仅在 mock 或已真实加载到数据时展示，避免假数字 */
-const showMemCount = computed(() => mockEnabled || memoryStore.totalCount > 0)
+/** 记忆数仅在真实加载到数据时展示，避免假数字 */
+const showMemCount = computed(() => memoryStore.totalCount > 0)
 
 /** 数字条：全部来自真实 store，没数据的格不渲染，不编造默认值 */
 const statItems = computed(() => {
@@ -336,24 +328,8 @@ const sendPreview = () => {
   const comp = activeCompanion.value
   const text = previewDraft.value.trim()
   if (!comp || !text || previewReplying.value) return
-  const cid = comp.id
-  previewMessagesByCid.value = {
-    ...previewMessagesByCid.value,
-    [cid]: [...(previewMessagesByCid.value[cid] ?? []), { from: 'me', text }],
-  }
-  previewDraft.value = ''
-  previewReplying.value = true
-  scrollBubbles()
-
-  const reply = mockEnabled ? mockReplyForCompanion(cid) : `${comp.name}收到：「${text}」。去完整对话里继续聊吧。`
-  window.setTimeout(() => {
-    previewMessagesByCid.value = {
-      ...previewMessagesByCid.value,
-      [cid]: [...(previewMessagesByCid.value[cid] ?? []), { from: 'them', text: reply }],
-    }
-    previewReplying.value = false
-    scrollBubbles()
-  }, 460)
+  // 试聊只负责收集输入；真正的回复由 /chat/:id 的真实链路生成，避免在首页编造答案
+  router.push(`/chat/${comp.id}`)
 }
 
 const startChat = () => {

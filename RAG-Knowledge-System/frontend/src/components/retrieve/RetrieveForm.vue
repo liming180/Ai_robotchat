@@ -267,20 +267,25 @@ defineExpose({
       </div>
     </div>
 
+    <!--
+      注意：生产构建里 VITE_RAG_SERVICE_TOKEN 故意留空，由 nginx 在 /rag-api/ 反代时注入
+      X-Service-Token；所以这条提示只在「直连后端且没填 token」时才有意义，
+      文案不能断言「未配置就一定 401」。
+    -->
     <el-alert
       v-if="!hasServiceToken"
       class="mb-4"
-      type="warning"
+      type="info"
       :closable="false"
       show-icon
     >
       <template #title>
         <span class="flex items-center gap-1.5">
           <TriangleAlert :size="13" />
-          未配置 VITE_RAG_SERVICE_TOKEN，检索会被后端 401 拦截
+          浏览器未携带服务间 token，将由服务端代理注入
         </span>
       </template>
-      在 .env.development 里补上与 8002 一致的 token 后重启 dev server。
+      正常部署（nginx 反代 /rag-api）无需处理；若直连 8002 时被 401 拦截，请在 .env.development 里补上与后端一致的 VITE_RAG_SERVICE_TOKEN 并重启 dev server。
     </el-alert>
 
     <el-button

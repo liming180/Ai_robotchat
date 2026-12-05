@@ -247,7 +247,12 @@ export function seedDevCredentials(): void {
   try {
     const payload = JSON.parse(
       atob(devToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')),
-    ) as { userId?: string; email?: string }
+    ) as { userId?: string; email?: string; exp?: number }
+    // 过期检查：exp 是秒级时间戳；过期则拒绝注入，避免 401→登录页→重新注入的循环
+    if (payload.exp && payload.exp * 1000 < Date.now()) {
+      console.warn('[dev] VITE_DEV_TOKEN 已过期（exp=' + new Date(payload.exp * 1000).toISOString() + '），已跳过注入')
+      return
+    }
     setToken(devToken)
     setUser({ id: payload.userId || '', email: payload.email || '' })
     // eslint-disable-next-line no-console
@@ -287,9 +292,13 @@ http.interceptors.response.use(
     if (message) error.message = message
 
     if (status === 401 && !isServiceTokenFailure(message)) {
-      // 登录过期/令牌无效：清凭证并回登录页（登录接口自身的 401 不触发跳转）
+      // 登录过期/令牌无效：清凭证并回登录页。
+      // 关键：必须同步 Pinia store，否则 isLoggedIn 仍为 true，
+      // 路由守卫会把 /login 重定向回 /overview，形成无限刷新循环。
+      // 不直接 import store（会与 stores/auth.ts 形成循环依赖），改为发事件。
       clearToken()
       setUser(null)
+      window.dispatchEvent(new Event('rag-auth-expired'))
       if (!location.pathname.startsWith('/login')) location.href = '/login'
     }
     return Promise.reject(error)

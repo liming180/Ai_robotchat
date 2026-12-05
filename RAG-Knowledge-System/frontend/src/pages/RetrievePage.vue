@@ -49,7 +49,7 @@ async function run(payload: {
     const msg = apiErrorMessage(e, '检索失败')
     // service token 缺失/不一致会返回 401，登录已失效也会
     if (/x-service-token/i.test(msg) || msg.includes('401')) {
-      ElMessage.error(`检索被拒绝：${msg}。${hasServiceToken ? SERVICE_TOKEN_HINT : '前端未配置 VITE_RAG_SERVICE_TOKEN。'}`)
+      ElMessage.error(`检索被拒绝：${msg}。${hasServiceToken ? SERVICE_TOKEN_HINT : '浏览器未带 token，若未经过 nginx 反代则需在 .env.development 配 VITE_RAG_SERVICE_TOKEN。'}`)
     } else {
       ElMessage.error(msg)
     }

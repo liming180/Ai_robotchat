@@ -1,5 +1,5 @@
 ﻿import { ref } from 'vue'
-import { getAiBase } from '@/lib/api'
+import { aiFetch, getAiBase, getAccessToken, requestWithAuthRetry } from '@/lib/api'
 
 export function useStreamingChat() {
   const streamingContent = ref('')
@@ -21,29 +21,17 @@ export function useStreamingChat() {
     streamingContent.value = ''
 
     try {
-      const { isMockEnabled, mockReplyForCompanion } = await import('@/mocks')
-      if (isMockEnabled()) {
-        const reply = mockReplyForCompanion(companionId)
-        for (let i = 1; i <= reply.length; i += 3) {
-          const slice = reply.slice(0, i)
-          streamingContent.value = slice
-          onChunk?.(slice)
-          await new Promise(r => setTimeout(r, 24))
-        }
-        streamingContent.value = reply
-        onChunk?.(reply)
-        return reply
-      }
-
       // 根据是否启用RAG选择不同的API端点
       const endpoint = enableRAG ? '/api/v1/ai/chat/langchain/stream' : '/api/v1/ai/chat/stream'
       const headers: Record<string, string> = { 'Content-Type': 'application/json' }
       const serviceToken = import.meta.env.VITE_SERVICE_TOKEN
       if (serviceToken) headers['X-Service-Token'] = serviceToken
-      const res = await fetch(`${getAiBase()}${endpoint}`, {
+      const token = getAccessToken()
+      if (token) headers.Authorization = `Bearer ${token}`
+      const options = {
         method: 'POST',
         headers,
-        body: JSON.stringify({
+        body: {
           userMessage,
           systemPrompt,
           messages: historyMessages,
@@ -51,8 +39,9 @@ export function useStreamingChat() {
           // 未登录时传 undefined，由 Python 端使用匿名标识；守卫已保证正常路径下必有值
           userId: userId ?? undefined,
           companionId: companionId ?? undefined,
-        }),
-      })
+        },
+      }
+      const res = await requestWithAuthRetry(getAiBase(), endpoint, options)
 
       if (!res.ok || !res.body) {
         throw new Error(`AI 服务响应异常 (HTTP ${res.status})`)
@@ -102,22 +91,14 @@ export function useStreamingChat() {
     historyMessages: Array<{ role: string; content: string }>,
   ): Promise<string[]> {
     try {
-      const { isMockEnabled, getMockSuggestions } = await import('@/mocks')
-      if (isMockEnabled()) return getMockSuggestions()
-
-      const res = await fetch(`${getAiBase()}/api/v1/ai/suggestions`, {
+      const data = await aiFetch<{ suggestions?: string[] }>('/api/v1/ai/suggestions', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ systemPrompt, messages: historyMessages }),
+        body: { systemPrompt, messages: historyMessages },
       })
-      if (!res.ok) {
-        throw new Error(`建议服务响应异常 (HTTP ${res.status})`)
-      }
-      const data = await res.json()
-      if (!data?.data?.suggestions) {
+      if (!data?.suggestions) {
         throw new Error('AI 未返回有效的建议数据')
       }
-      return data.data.suggestions
+      return data.suggestions
     } catch (error) {
       throw error // 重新抛出错误，让调用者处理
     }

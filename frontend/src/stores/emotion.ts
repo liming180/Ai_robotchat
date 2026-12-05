@@ -42,7 +42,7 @@ const toEmotionType = (mood?: string | null): EmotionType => {
   return MOOD_ALIASES[key] ?? MOOD_ALIASES[(mood || '').trim()] ?? 'neutral'
 }
 
-/** Python `GET /api/v1/mood/{userId}` 的单条结构 */
+/** Python JWT 版情绪接口的单条结构。 */
 interface MoodDto {
   id: string | number
   userId: string
@@ -103,15 +103,14 @@ export const useEmotionStore = defineStore('emotion', () => {
   }
 
   async function loadMoods(days = 30): Promise<void> {
-    const userId = useUserStore().userId
-    if (!userId) {
+    if (!useUserStore().isAuthenticated) {
       records.value = []
       return
     }
 
     loading.value = true
     try {
-      const data = await aiFetch<{ moods?: MoodDto[] }>(`/api/v1/mood/${userId}?days=${days}`)
+      const data = await aiFetch<{ moods?: MoodDto[] }>(`/api/v1/mood?days=${days}`)
       records.value = (data?.moods || []).map(toRecord)
       currentEmotion.value = records.value[0]?.emotion ?? 'neutral'
       error.value = ''
@@ -133,14 +132,12 @@ export const useEmotionStore = defineStore('emotion', () => {
 
   /** 记录一条心情：写 Python 成功后插入列表 */
   async function recordEmotion(emotion: EmotionType, intensity: number, content = ''): Promise<EmotionRecord> {
-    const userId = useUserStore().userId
-    if (!userId) throw new Error('未登录，无法记录心情')
+    if (!useUserStore().isAuthenticated) throw new Error('未登录，无法记录心情')
 
     const score = Math.max(1, Math.min(10, intensity / 10))
     const dto = await aiFetch<MoodDto>('/api/v1/mood', {
       method: 'POST',
       body: {
-        userId,
         mood: EMOTION_LABELS[emotion],
         score: Number(score.toFixed(1)),
         note: content.trim() || null,
@@ -196,9 +193,13 @@ export const useEmotionStore = defineStore('emotion', () => {
     return { total: records.value.length, dominant, distribution }
   }
 
-  /** 二期能力：Python 端无删除端点 */
-  function deleteRecord(): never {
-    throw new Error('情绪记录删除暂未开放（后端未提供删除接口）')
+  /** 删除一条情绪记录，成功后同步列表与离线缓存。 */
+  async function deleteRecord(id: string): Promise<void> {
+    if (!useUserStore().isAuthenticated) throw new Error('未登录，无法删除情绪记录')
+    await aiFetch(`/api/v1/mood/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    records.value = records.value.filter(record => record.id !== id)
+    currentEmotion.value = records.value[0]?.emotion ?? 'neutral'
+    writeCache()
   }
 
   return {

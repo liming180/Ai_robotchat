@@ -242,25 +242,14 @@ export function unwrapPython<T>(payload: unknown, status = 0): T {
   return result.data as T
 }
 
-// ── Java 请求 ──
-/**
- * 调 Java 业务后端，返回解包后的 data。
- * 401/403 时尝试用 refreshToken 换新 token 并重试一次；刷新失败则清 token 跳 /login。
- */
-export async function javaFetch<T = unknown>(path: string, options: FetchOptions = {}): Promise<T> {
-  const { isMockEnabled, mockJavaRequest, UNHANDLED_MOCK } = await import('@/mocks')
-  if (isMockEnabled()) {
-    const mocked = await mockJavaRequest<T>(path, options)
-    if (mocked !== UNHANDLED_MOCK) return mocked as T
-  }
-
+export async function requestWithAuthRetry(
+  base: string,
+  path: string,
+  options: FetchOptions = {},
+): Promise<Response> {
   const withAuth = options.auth !== false
-  const base = getApiBase()
-
   let res = await rawFetch(base, path, buildInit(options, withAuth))
-
   if (withAuth && (res.status === 401 || res.status === 403)) {
-    // 说明：Java 未配 AuthenticationEntryPoint 时未登录返回 403，这里两种码统一按鉴权失败处理
     const refreshed = await refreshAccessToken()
     if (!refreshed) {
       await forceLogout()
@@ -268,6 +257,17 @@ export async function javaFetch<T = unknown>(path: string, options: FetchOptions
     }
     res = await rawFetch(base, path, buildInit(options, true))
   }
+  return res
+}
+
+// ── Java 请求 ──
+/**
+ * 调 Java 业务后端，返回解包后的 data。
+ * 401/403 时尝试用 refreshToken 换新 token 并重试一次；刷新失败则清 token 跳 /login。
+ */
+export async function javaFetch<T = unknown>(path: string, options: FetchOptions = {}): Promise<T> {
+  const base = getApiBase()
+  const res = await requestWithAuthRetry(base, path, options)
 
   const payload = await readJson(res)
   if (!res.ok && payload === null) {
@@ -279,13 +279,7 @@ export async function javaFetch<T = unknown>(path: string, options: FetchOptions
 // ── Python AI 请求 ──
 /** 调 Python AI 服务（非流式），返回解包后的 data */
 export async function aiFetch<T = unknown>(path: string, options: FetchOptions = {}): Promise<T> {
-  const { isMockEnabled, mockAiRequest, UNHANDLED_MOCK } = await import('@/mocks')
-  if (isMockEnabled()) {
-    const mocked = await mockAiRequest<T>(path, options)
-    if (mocked !== UNHANDLED_MOCK) return mocked as T
-  }
-
-  const res = await rawFetch(getAiBase(), path, buildInit(options, options.auth === true))
+  const res = await requestWithAuthRetry(getAiBase(), path, options)
   const payload = await readJson(res)
   if (!res.ok && payload === null) {
     throw new ApiError(res.status, `请求失败（HTTP ${res.status}）`, res.status)
