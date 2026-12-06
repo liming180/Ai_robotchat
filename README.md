@@ -117,6 +117,36 @@ Java 签发 HS512 JWT，Python 与 RAG 侧同源校验。所有资源归属由 J
 **路径契约统一**
 开发用 vite proxy，生产用 nginx 反代，两边都是 `/java-api`、`/ai-api`、`/uploads`、`/rag-api` 同一套前缀。这解决了一个很常见的坑：本地开发正常，打包上线后跨域。
 
+### 知识库管理台（运维工具，非必启）
+
+主应用里已经有一个轻量知识库面板，能完成“给当前伴侣建库、传文档、删文档”。
+但想跨伴侣查看全部知识库、调试检索效果时，需要独立的 RAG 管理台。
+
+```bash
+cd RAG-Knowledge-System/frontend
+npm install
+npm run dev          # http://localhost:3001
+```
+
+前置条件：`8002` 与 `8081` 已在运行，账号与主应用同一套。
+
+![RAG 知识库管理台](assets/screenshots/10-rag-overview.png)
+
+| 页面 | 用途 |
+| --- | --- |
+| `/overview` | 知识库 / 文档 / 切片总量，按角色分布 |
+| `/collections` | 跨伴侣浏览、关键词与角色筛选、启停 |
+| `/collections/:id` | 文档上传、切片预览、库内检索测试 |
+| `/retrieve` | 检索调试：召回分数、切片原文、耗时 |
+
+| 知识库列表 | 检索调试 |
+| :---: | :---: |
+| ![知识库列表](assets/screenshots/11-rag-collections.png) | ![检索调试](assets/screenshots/12-rag-retrieve.png) |
+
+> 它服务于运维与调优，普通用户不需要打开。只是日常聊天时，主应用聊天页右下角的「知识库增强」开关更直接。
+>
+> 截图左下角的「向量库不可用」是因为本机截图时 Milvus 未启动（Docker 未开）。知识库元数据存在 MySQL，所以列表与统计仍可正常展示，但检索需要 Milvus 在线。
+
 ---
 
 ## 快速开始
