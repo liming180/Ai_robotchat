@@ -1,7 +1,7 @@
-# 两个 Python 后端的容器化部署
+# 三个后端的容器化部署
 
-只容器化 **Python AI 服务（5000）** 和 **RAG 知识库服务（8002）**。
-MySQL、Redis、Milvus、TEI、Java 后端全部复用宿主机或已有容器，不动它们。
+容器化 **Java 业务服务（8081）**、**Python AI 服务（5000）** 和 **RAG 知识库服务（8002）**。
+MySQL、Redis、Milvus、TEI 仍复用宿主机或已有容器，不动它们。
 
 ## 目录
 
@@ -9,11 +9,14 @@ MySQL、Redis、Milvus、TEI、Java 后端全部复用宿主机或已有容器�
 backend/
   Dockerfile             AI 服务镜像
   .dockerignore          排除 .env / chroma_db / *.db / tests
+backend-java/
+  Dockerfile             Java 业务服务镜像（Maven 多阶段构建）
+  .dockerignore          排除 target / uploads / .env
 RAG-Knowledge-System/backend/
   Dockerfile             RAG 服务镜像
   .dockerignore          排除 .env / storage / tests / scripts
 deploy/docker/
-  docker-compose.yml     两个服务的编排
+  docker-compose.yml     三个服务的编排
 ```
 
 ## 镜像里不放密钥
@@ -37,9 +40,11 @@ docker run --rm --entrypoint sh ai-robotchat/ai-backend:local -c "grep -rl 'ZHIP
 |---|---|---|
 | MySQL | `host.docker.internal:3306` | 宿主机进程 |
 | Redis | `host.docker.internal:6379` | 宿主机进程 |
-| Java 后端 | `host.docker.internal:8081` | 宿主机进程（RAG 登录转发） |
 | Milvus | `milvus-standalone:19530` | 已有容器，`milvus_network` |
 | TEI rerank | `milvus-tei:80` | 已有容器，`milvus_network` |
+
+Java / AI / RAG 三个后端在 `app-net` 里互相用服务名通信：
+`java-backend` / `ai-backend` / `rag-backend`，不绕宿主机回环。
 
 `host.docker.internal` 在 Windows/macOS 原生可用；Linux 上由 compose 里的
 `extra_hosts: host.docker.internal:host-gateway` 补上。

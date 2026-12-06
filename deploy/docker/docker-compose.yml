@@ -1,12 +1,12 @@
 # ============================================================
-# AI 伴侣 · 两个 Python 后端的容器编排
+# AI 伴侣 · 三个后端的容器编排
 #
-# 只容器化这两个 FastAPI 服务，基础设施全部复用宿主机现有实例：
+# 容器化：Java 业务服务、Python AI 服务、RAG 知识库服务。
+# 基础设施仍复用宿主机现有实例：
 #   MySQL   127.0.0.1:3306   （宿主机进程）
 #   Redis   127.0.0.1:6379   （宿主机进程）
 #   Milvus  milvus-standalone（已在 milvus_network 里跑）
 #   TEI     milvus-tei       （同上，rerank 用）
-#   Java    127.0.0.1:8081   （宿主机进程，RAG 登录转发用）
 #
 # 用法（在项目根目录）：
 #   docker compose -f deploy/docker/docker-compose.yml up -d --build
@@ -52,8 +52,8 @@ services:
       TEI_ENDPOINT: http://milvus-tei:80
       # 与 Java / RAG 同源的签名密钥
       JWT_SECRET: ${JWT_SECRET}
-      # nginx 8090 与 vite dev 3000 都会从浏览器发起请求
-      CORS_ORIGINS: http://localhost:8090,http://127.0.0.1:8090,http://localhost:3000,http://127.0.0.1:3000
+      # nginx 3000 与 vite dev 3000 都会从浏览器发起请求
+      CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
       TZ: Asia/Shanghai
 
     volumes:
@@ -106,8 +106,8 @@ services:
       MILVUS_PORT: "19530"
       TEI_ENDPOINT: http://milvus-tei:80
 
-      # 登录转发仍指向宿主机上的 Java 服务
-      JAVA_AUTH_URL: http://host.docker.internal:8081
+      # 登录转发指向 compose 内的 Java 服务（不再绕宿主机）
+      JAVA_AUTH_URL: http://java-backend:8081
 
       # 容器内固定路径，对应下面的挂载点
       UPLOAD_DIR: /app/storage/uploads
@@ -119,7 +119,7 @@ services:
       # Redis 二期才启用，先给对地址，避免以后忘了改
       REDIS_URL: redis://:${REDIS_PASSWORD}@host.docker.internal:6379/2
 
-      CORS_ORIGINS: http://localhost:8091,http://127.0.0.1:8091,http://localhost:3001,http://127.0.0.1:3001
+      CORS_ORIGINS: http://localhost:3001,http://127.0.0.1:3001
       TZ: Asia/Shanghai
 
     volumes:
@@ -142,8 +142,71 @@ services:
         max-size: "20m"
         max-file: "5"
 
+  # ---------- Java 业务服务（认证 / 伴侣 / 会话 / 笔记 / 上传）----------
+  java-backend:
+    build:
+      context: ../../backend-java
+      dockerfile: Dockerfile
+    image: ai-robotchat/java-backend:local
+    container_name: java-backend
+    restart: unless-stopped
+
+    environment:
+      SERVER_PORT: "8081"
+
+      # MySQL / Redis 在宿主机，用 host.docker.internal 访问
+      MYSQL_HOST: host.docker.internal
+      MYSQL_PORT: "3306"
+      MYSQL_USER: root
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      REDIS_HOST: host.docker.internal
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+
+      # 内部服务走 compose 服务名，不绕宿主机
+      AI_SERVICE_URL: http://ai-backend:5000
+      RAG_SERVICE_URL: http://rag-backend:8002
+
+      # 与 AI / RAG 同源的签名密钥
+      JWT_SECRET: ${JWT_SECRET}
+
+      # 容器内固定路径，对应下面的挂载点
+      UPLOAD_DIR: /app/uploads
+      TZ: Asia/Shanghai
+
+      # 邮件配置从宿主机环境变量传入（不写进镜像）
+      MAIL_HOST: ${MAIL_HOST:-}
+      MAIL_PORT: ${MAIL_PORT:-465}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      APP_EMAIL_MOCK: ${APP_EMAIL_MOCK:-false}
+
+    volumes:
+      # 用户上传的图片，沿用宿主机 backend-java/uploads
+      - ../../backend-java/uploads:/app/uploads
+
+    ports:
+      - "8081:8081"
+
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    depends_on:
+      - ai-backend
+      - rag-backend
+
+    networks:
+      - app-net
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
 networks:
-  # 两个 Python 服务互相用服务名通信
+  # 三个后端互相用服务名通信
   app-net:
     name: ai-robotchat-net
     driver: bridge

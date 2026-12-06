@@ -1,0 +1,15 @@
+# 构建上下文排除项：镜像里只放源码，不带本地产物与密钥
+target/
+uploads/
+*.log
+logs/
+.env
+.env.*
+!.env.example
+*.iml
+.idea/
+.vscode/
+.DS_Store
+*.class
+*.jar
+!pom.xml

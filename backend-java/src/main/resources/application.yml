@@ -7,13 +7,14 @@ spring:
       max-request-size: 100MB
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://localhost:3306/ai_companion?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai
-    username: root
+    # 默认连本机 MySQL；容器部署时用 MYSQL_HOST/MYSQL_PORT 覆盖（见 deploy/docker）。
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/ai_companion?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai
+    username: ${MYSQL_USER:root}
     password: ${MYSQL_PASSWORD:}
   data:
     redis:
-      host: localhost
-      port: 6379
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
       database: 1
       timeout: 3000
@@ -62,23 +63,22 @@ jwt:
 
 ai:
   service:
-    url: http://localhost:5000
+    url: ${AI_SERVICE_URL:http://localhost:5000}
 
 rag:
   service:
     # 8002 RAG-Knowledge-System：伴侣删除时按 companionId 列出并删除其知识库（含 Chroma 向量）
     # 实际调用前缀为 /api/v1/kb（见 RagClient），本项只配 host:port
-    url: http://localhost:8002
+    url: ${RAG_SERVICE_URL:http://localhost:8002}
     connect-timeout: 5s
     management-read-timeout: 10s
     retrieve-read-timeout: 20s
 
 app:
   upload:
-    # 相对路径按 Java 进程工作目录解析。启动时必须 cd 到 backend-java
-    # （启动时必须 cd 到 backend-java 目录）。
-    # 不要从项目根直接 java -jar，否则图片会落到项目根/uploads。
-    dir: ./uploads
+    # 相对路径按 Java 进程工作目录解析。容器里 WORKDIR=/app，落 /app/uploads。
+    # 本机启动时必须 cd 到 backend-java，否则图片会落到项目根/uploads。
+    dir: ${UPLOAD_DIR:./uploads}
     # 图片 URL 前缀。留空 = 输出相对路径 /uploads/yyyy-MM/xxx.jpg，
     # 浏览器按当前访问的 origin 解析：本机 / 局域网 / 公网都不用改配置也不用重打包。
     # 只有需要把图片托管到 CDN 或独立域名时才填绝对地址。
