@@ -124,8 +124,15 @@ deploy/milvus/ops.local.md
 # 前端重做审查目录与原型快照（仅本地使用，不入库）
 _design_audit/
 
-# nginx 服务间密钥注入文件（start-nginx.ps1 生成，含 SERVICE_TOKEN，不入库）
+# nginx 服务间密钥注入文件（start-nginx.bat 生成，含 SERVICE_TOKEN，不入库）
 deploy/nginx/conf/*-service-token.conf
+
+# nginx 运行时产物：日志、pid、临时目录、解压出来的二进制
+deploy/nginx/logs/
+deploy/nginx/temp/
+deploy/nginx/*.exe
+# 注意：deploy/nginx/conf/nginx.conf、mime.types 等配置入库存档；
+#       nginx.exe 由 deploy/nginx/README.md 说明的步骤下载（约 2 MB）
 
 # 开发辅助脚本（仅本地使用，不入库；详见 README）
 *.ps1

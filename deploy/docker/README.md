@@ -91,8 +91,8 @@ docker inspect --format '{{.State.Health.Status}}' rag-backend
 (Invoke-WebRequest http://localhost:8002/health -UseBasicParsing).Content
 
 # 3. 经 nginx（验证反代 + token 注入）
-(Invoke-WebRequest http://localhost:8090/ai-api/health -UseBasicParsing).Content
-(Invoke-WebRequest http://localhost:8091/rag-api/health -UseBasicParsing).Content
+(Invoke-WebRequest http://localhost:3000/ai-api/health -UseBasicParsing).Content
+(Invoke-WebRequest http://localhost:3001/rag-api/health -UseBasicParsing).Content
 
 # 4. 容器间调用（AI -> RAG）
 docker exec ai-backend python -c "import urllib.request,json; print(json.load(urllib.request.urlopen('http://rag-backend:8002/health'))['message'])"

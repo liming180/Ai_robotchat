@@ -116,29 +116,34 @@ java -jar target/companion-1.0.0.jar
 
 ### 4.4 前端
 
-两个前端是纯静态产物，用 nginx 托管：
+两个前端是纯静态产物，用 nginx 托管。仓库自带 nginx 启动脚本：
 
-```powershell
-# Windows：用任意静态服务器
-npx serve -s frontend/dist -l 8090
-npx serve -s RAG-Knowledge-System/frontend/dist -l 8091
-
-# 生产推荐 nginx：配置见 deploy/nginx/conf/nginx.conf
-# 已含 /java-api、/ai-api、/uploads、/rag-api 四条反代
-nginx -p deploy/nginx
+```bat
+:: 首次需先把 nginx.exe 放到 deploy\nginx\（步骤见 deploy\nginx\README.md）
+:: 并先构建两个前端：cd frontend && npm run build
+cd deploy\nginx
+start-nginx.bat
 ```
 
+启动后：
+
+```
+http://localhost:3000   主前端
+http://localhost:3001   RAG 知识库管理台
+```
+
+端口与开发期的 `npm run dev` 一致，生产与开发访问同一个地址。
 nginx 配置在 `deploy/nginx/conf/nginx.conf`，已包含四条反代：
 
 ```
-8090 /java-api/  → 8081   Java 业务
-8090 /ai-api/    → 5000   Python AI（SSE 关缓冲）
-8090 /uploads/   → 8081   上传的图片
-8091 /rag-api/   → 8002   RAG 知识库
+3000 /java-api/  → 8081   Java 业务
+3000 /ai-api/    → 5000   Python AI（SSE 关缓冲）
+3000 /uploads/   → 8081   上传的图片
+3001 /rag-api/   → 8002   RAG 知识库
 ```
 
 > 不用 nginx 的话，前端会拿不到后端数据（构建产物里全是相对路径 `/java-api` 等）。
-> 开发期可以用 `npm run dev`，vite proxy 已配好同样的路径。
+> 开发期可以用 `npm run dev`，vite proxy 已配好同样的路径，也是 3000 / 3001。
 
 ## 五、首次 Milvus 授权（可选但推荐）
 
@@ -161,15 +166,15 @@ curl http://localhost:5000/health
 curl http://localhost:8002/health
 
 # 经 nginx 反代（含 token 注入）
-curl http://localhost:8090/ai-api/health
-curl http://localhost:8091/rag-api/health
+curl http://localhost:3000/ai-api/health
+curl http://localhost:3001/rag-api/health
 
 # 容器间互调
 docker exec ai-backend python -c "import socket;s=socket.create_connection(('rag-backend',8002),5);print('OK')"
 docker exec rag-backend python -c "import socket;s=socket.create_connection(('milvus-standalone',19530),5);print('OK')"
 ```
 
-全部通过后访问 http://localhost:8090/（主前端）和 http://localhost:8091/（知识库管理）。
+全部通过后访问 http://localhost:3000/（主前端）和 http://localhost:3001/（知识库管理）。
 
 ## 七、只发镜像不发给源码时
 

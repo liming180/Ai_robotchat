@@ -192,13 +192,36 @@ python -m uvicorn main:app --host 0.0.0.0 --port 8002
 
 ### 访问地址
 
-| 服务 | 地址 |
+| 服务 | 开发（`npm run dev`） | 生产（`start-nginx.bat`） |
+| --- | --- | --- |
+| 主前端 | http://localhost:3000 | http://localhost:3000 |
+| RAG 管理台 | http://localhost:3001 | http://localhost:3001 |
+| Java API | http://localhost:8081/api/v1 | 经 nginx：`/java-api` |
+| Python API | http://localhost:5000/docs | 经 nginx：`/ai-api` |
+| RAG API | http://localhost:8002/docs | 经 nginx：`/rag-api` |
+
+### 生产部署（nginx）
+
+前端构建产物用仓库自带的 nginx 托管，端口与开发期完全一致：
+
+```bat
+:: 1. 构建
+cd frontend && npm install && npm run build
+cd ../RAG-Knowledge-System/frontend && npm install && npm run build
+
+:: 2. 启动（首次需先把 nginx.exe 放到 deploy\nginx\）
+cd ../deploy\nginx
+start-nginx.bat
+```
+
+| 命令 | 作用 |
 | --- | --- |
-| 前端应用 | http://localhost:3000 |
-| Java API | http://localhost:8081/api/v1 |
-| Java Swagger | http://localhost:8081/doc.html |
-| Python API | http://localhost:5000/docs |
-| RAG API | http://localhost:8002/docs |
+| `start-nginx.bat` | 启动，自动生成服务间令牌、校验配置、检查端口 |
+| `start-nginx.bat stop` | 停止 |
+| `start-nginx.bat reload` | 改完配置后平滑重载 |
+| `start-nginx.bat status` | 查看端口状态 |
+
+详细步骤（含 `nginx.exe` 下载、常见问题）见 [deploy/nginx/README.md](deploy/nginx/README.md)。
 
 ---
 
