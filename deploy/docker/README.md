@@ -71,6 +71,23 @@ Get-NetTCPConnection -State Listen | Where-Object { $_.LocalPort -in 3306,6379,8
 ## 构建与启动
 
 ```powershell
+# 在项目根目录
+cd deploy\docker
+
+# 构建并后台启动三个服务
+docker compose up -d --build
+
+# 只看 Java
+ docker compose up -d --build java-backend
+```
+
+> [!NOTE]
+> 首次构建需要拉 `maven:3.9-eclipse-temurin-17`（约 300 MB）与
+> `eclipse-temurin:17-jre-jammy`，国内网络可能较慢。
+> Java 镜像多阶段构建：builder 里 `mvn package` 约 35 s，
+> 最终镜像约 196 MB（含 53 MB fat jar）。
+
+```powershell
 cd d:\Ai_robotchat
 
 # 构建并后台启动
