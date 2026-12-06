@@ -80,6 +80,11 @@ if exist "logs\nginx.pid" (
     del /q "logs\nginx.pid" >nul 2>&1
 )
 
+REM ---- ensure runtime dirs exist (logs/temp are gitignored, absent after clone) ----
+if not exist "logs" mkdir "logs" >nul 2>&1
+if not exist "temp" mkdir "temp" >nul 2>&1
+
+REM ---- check ports ----
 set "BUSY=0"
 for %%P in (3000 3001) do (
     netstat -ano | findstr /R /C:"LISTENING" | findstr /C:":%%P " >nul 2>&1
@@ -148,6 +153,9 @@ pause
 exit /b 1
 
 REM ---------------- HELPERS ----------------
+REM  Always write the include file, even without a token.
+REM  nginx fails to start with "[emerg] CreateFile() ... failed" if an
+REM  included file is missing, so an empty placeholder is required.
 :gen_token
 set "ENVFILE=%~1"
 set "OUTFILE=%~2"
@@ -155,14 +163,16 @@ set "LABEL=%~3"
 set "TOKEN="
 
 if not exist "%ENVFILE%" (
-    echo [WARN] %LABEL : %ENVFILE% not found, skip token
+    echo # %LABEL%: .env not found, token not injected > "%OUTFILE%"
+    echo [WARN] %LABEL : %ENVFILE% not found, wrote empty placeholder
     exit /b 0
 )
 
 for /f "usebackq tokens=1,* delims==" %%A in (`findstr /B /C:"SERVICE_TOKEN=" "%ENVFILE%"`) do set "TOKEN=%%B"
 
 if "!TOKEN!"=="" (
-    echo [WARN] %LABEL : SERVICE_TOKEN empty, no injection
+    echo # %LABEL%: SERVICE_TOKEN empty, token not injected > "%OUTFILE%"
+    echo [WARN] %LABEL : SERVICE_TOKEN empty, wrote empty placeholder
     exit /b 0
 )
 
