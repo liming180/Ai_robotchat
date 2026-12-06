@@ -119,8 +119,8 @@ java -jar target/companion-1.0.0.jar
 两个前端是纯静态产物，用 nginx 托管。仓库自带 nginx 启动脚本：
 
 ```bat
-:: 首次需先把 nginx.exe 放到 deploy\nginx\（步骤见 deploy\nginx\README.md）
-:: 并先构建两个前端：cd frontend && npm run build
+:: nginx.exe 已随仓库提供，两个前端构建完成后直接启动
+:: 先构建：cd frontend && npm run build
 cd deploy\nginx
 start-nginx.bat
 ```

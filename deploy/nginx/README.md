@@ -11,36 +11,23 @@
 
 ## 一、准备
 
-### 1. 下载 nginx（仅首次，约 2 MB）
+`nginx.exe`（1.27.4，Windows x64）与全部配置文件已随仓库提供，**clone 后无需额外下载**。
 
-`nginx.exe` 是二进制，不入库。在 `deploy/nginx/` 目录下执行：
-
-```powershell
-# 1. 下载
-Invoke-WebRequest -Uri https://nginx.org/download/nginx-1.27.4.zip -OutFile nginx.zip
-
-# 2. 解压，只取 exe 和 conf 辅助文件
-Expand-Archive nginx.zip -DestinationPath .\_tmp -Force
-Copy-Item .\_tmp\nginx-1.27.4\nginx.exe .
-Copy-Item .\_tmp\nginx-1.27.4\conf\*.`* conf\ -Force   # mime.types 等
-Remove-Item .\_tmp, nginx.zip -Recurse -Force
-```
-
-确认目录结构：
+目录结构：
 
 ```
 deploy/nginx/
-├── nginx.exe          ← 下载得到，不入库
+├─��� nginx.exe          ← 已入库，直接可用
 ├── start-nginx.bat    ← 一键启动脚本
 ├── conf/
-│   ├── nginx.conf     ← 路由与反代配置（入库）
-│   ├── mime.types     ← 从压缩包复制（入库）
-│   └── *-service-token.conf  ← 自动生成，不入库（含密钥）
+│   ├── nginx.conf     ← 路由与反代配置
+│   ├── mime.types     ← MIME 类型
+│   └── *-service-token.conf  ← 启动时自动生成，不入库（含密钥）
 ├── logs/              ← 运行时产生，不入库
 └── temp/              ← 运行时产生，不入库
 ```
 
-### 2. 构建两个前端
+### 1. 构建两个前端
 
 nginx 只负责托管，不会替你打包。没有 `dist` 就会 404。
 
@@ -52,7 +39,7 @@ cd ../RAG-Knowledge-System/frontend
 npm install && npm run build
 ```
 
-### 3. 启动三个后端
+### 2. 启动三个后端
 
 | 服务 | 端口 |
 | --- | --- |

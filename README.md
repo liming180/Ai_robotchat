@@ -209,7 +209,7 @@ python -m uvicorn main:app --host 0.0.0.0 --port 8002
 cd frontend && npm install && npm run build
 cd ../RAG-Knowledge-System/frontend && npm install && npm run build
 
-:: 2. 启动（首次需先把 nginx.exe 放到 deploy\nginx\）
+:: 2. 启动（nginx.exe 已随仓库提供）
 cd ../deploy\nginx
 start-nginx.bat
 ```
