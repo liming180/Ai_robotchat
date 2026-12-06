@@ -1,0 +1,310 @@
+# ============================================================
+# AI 伴侣 · 零依赖启动（MySQL + Redis + 三个后端）
+#
+# 与 docker-compose.yml 的区别：
+#   docker-compose.yml       三个后端，MySQL/Redis 用宿主机已装的
+#   docker-compose.full.yml  连 MySQL/Redis 一起起，不需要预装任何数据库
+#
+# 适用场景：
+#   - 别人第一次拿到项目，只想把系统跑起来
+#   - 换一台干净机器，不想装 MySQL / Redis
+#
+# 内存占用（实测基线）：
+#   mysql ~400MB + redis ~30MB + java ~500MB + ai ~110MB + rag ~140MB
+#   ≈ 1.2 GB，4GB Docker VM 下余量充足
+#
+# 不含 Milvus / TEI。需要完整向量检索时，另外起：
+#   docker compose -f deploy/milvus/docker-compose.yml up -d standalone
+# 然后本文件里的 RAG 会用 milvus_network 连过去。
+# 不起 Milvus 也能用：RAG 会回退到本地 Chroma（VECTOR_STORE_BACKEND=chroma）。
+#
+# 用法：
+#   cd deploy/docker
+#   docker compose -f docker-compose.full.yml up -d --build
+#   docker compose -f docker-compose.full.yml ps
+#   docker compose -f docker-compose.full.yml down          # 保留数据
+#   docker compose -f docker-compose.full.yml down -v       # 连数据一起删
+#
+# 数据卷（与宿主机已装的 MySQL 完全隔离，不会互相影响）：
+#   mysql-data   MySQL 数据文件
+#   redis-data   Redis AOF
+#   backend/data 等仍沿用仓库内目录，见各服务的 volumes
+# ============================================================
+
+name: ai-robotchat-full
+
+services:
+  # ---------- MySQL 8 ----------
+  mysql:
+    image: mysql:8.0
+    container_name: zhaomu-mysql
+    restart: unless-stopped
+
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD 必须设置}
+      TZ: Asia/Shanghai
+
+    # 首次启动（数据卷为空）时自动执行，建库 + 建表 + 写入 4 个预置伴侣。
+    # 两个脚本都自带 CREATE DATABASE IF NOT EXISTS，可直接执行。
+    # 注意：只在初始化时跑一次；已有数据后改 SQL 需手动迁移。
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ../../backend-java/src/main/resources/schema.sql:/docker-entrypoint-initdb.d/01-companion.sql:ro
+      - ../../RAG-Knowledge-System/backend/sql/schema.sql:/docker-entrypoint-initdb.d/02-rag.sql:ro
+
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-authentication-plugin=mysql_native_password
+      # 4GB 环境保守配置，避免 MySQL 默认吃太多
+      - --innodb-buffer-pool-size=128M
+      - --performance-schema=OFF
+      - --max-connections=100
+
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${MYSQL_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+    ports:
+      - "13306:3306"   # 映射到 13306，避免和宿主机已装的 3306 冲突
+
+    networks:
+      - app-net
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+
+  # ---------- Redis 7 ----------
+  redis:
+    image: redis:7-alpine
+    container_name: zhaomu-redis
+    restart: unless-stopped
+
+    # 密码从宿主机环境变量注入；appendonly 保证重启不丢缓存数据
+    command:
+      - redis-server
+      - --requirepass
+      - ${REDIS_PASSWORD:?REDIS_PASSWORD 必须设置}
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - allkeys-lru
+
+    volumes:
+      - redis-data:/data
+
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+    ports:
+      - "16379:6379"   # 映射到 16379，避免和宿主机已装的 6379 冲突
+
+    networks:
+      - app-net
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ---------- Java 业务服务 ----------
+  java-backend:
+    build:
+      context: ../../backend-java
+      dockerfile: Dockerfile
+    image: ai-robotchat/java-backend:local
+    container_name: zhaomu-java
+    restart: unless-stopped
+
+    environment:
+      # 全部走 compose 服务名，不依赖 host.docker.internal
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: root
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+
+      AI_SERVICE_URL: http://ai-backend:5000
+      RAG_SERVICE_URL: http://rag-backend:8002
+
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET 必须设置}
+      UPLOAD_DIR: /app/uploads
+      TZ: Asia/Shanghai
+
+      MAIL_HOST: ${MAIL_HOST:-}
+      MAIL_PORT: ${MAIL_PORT:-465}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      APP_EMAIL_MOCK: ${APP_EMAIL_MOCK:-false}
+
+    volumes:
+      - ../../backend-java/uploads:/app/uploads
+
+    ports:
+      - "8081:8081"
+
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ai-backend:
+        condition: service_started
+      rag-backend:
+        condition: service_started
+
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+
+    networks:
+      - app-net
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+
+  # ---------- Python AI 服务 ----------
+  ai-backend:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    image: ai-robotchat/ai-backend:local
+    container_name: zhaomu-ai
+    restart: unless-stopped
+
+    env_file:
+      - ../../backend/.env
+
+    environment:
+      APP_HOST: 0.0.0.0
+      APP_PORT: "5000"
+      # SQLite 落在挂载卷上，保留历史记忆
+      DATABASE_URL: sqlite:////app/data/ai_companion.db
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/1
+      RAG_SERVICE_URL: http://rag-backend:8002
+      JWT_SECRET: ${JWT_SECRET}
+      CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      TZ: Asia/Shanghai
+
+    volumes:
+      - ../../backend/data:/app/data
+      - ../../backend/chroma_db:/app/chroma_db
+
+    ports:
+      - "5000:5000"
+
+    depends_on:
+      redis:
+        condition: service_healthy
+
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+    networks:
+      - app-net
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+
+  # ---------- RAG 知识库服务 ----------
+  rag-backend:
+    build:
+      context: ../../RAG-Knowledge-System/backend
+      dockerfile: Dockerfile
+    image: ai-robotchat/rag-backend:local
+    container_name: zhaomu-rag
+    restart: unless-stopped
+
+    env_file:
+      - ../../RAG-Knowledge-System/backend/.env
+
+    environment:
+      APP_HOST: 0.0.0.0
+      APP_PORT: "8002"
+      APP_ENV: production
+      APP_DEBUG: "false"
+
+      # MySQL 元数据库 + 主库（查角色列表）
+      DATABASE_URL: mysql+pymysql://root:${MYSQL_PASSWORD}@mysql:3306/rag_knowledge?charset=utf8mb4
+      MAIN_DATABASE_URL: mysql+pymysql://root:${MYSQL_PASSWORD}@mysql:3306/ai_companion?charset=utf8mb4
+
+      # 登录转发走 compose 内的 Java
+      JAVA_AUTH_URL: http://java-backend:8081
+
+      UPLOAD_DIR: /app/storage/uploads
+      CHROMA_PERSIST_DIR: /app/storage/chroma_db
+
+      JWT_SECRET: ${JWT_SECRET}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/2
+      CORS_ORIGINS: http://localhost:3001,http://127.0.0.1:3001
+      TZ: Asia/Shanghai
+
+    volumes:
+      - ../../RAG-Knowledge-System/backend/storage:/app/storage
+
+    ports:
+      - "8002:8002"
+
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+
+    # Milvus 可能没起。它不在本文件的 depends_on 里，
+    # RAG 启动时会自己判断：Milvus 不可达就回退 Chroma。
+    networks:
+      - app-net
+      - milvus_network
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+
+volumes:
+  mysql-data:
+  redis-data:
+
+networks:
+  app-net:
+    name: ai-robotchat-full-net
+    driver: bridge
+  # 与 Milvus 共用网络。这里不用 external，让 compose 自己创建：
+  #   - 没跑 Milvus 时：网络由本文件创建，RAG 回退 Chroma，一切正常
+  #   - 已跑 Milvus 时：Milvus 的 compose 也用同名网络，两边自动互通
+  # external: true 会在网络不存在时直接报错，不适合「首次就能起」的目标。
+  milvus_network:
+    name: milvus_network
+    driver: bridge
